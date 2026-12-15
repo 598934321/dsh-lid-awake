@@ -1,0 +1,10 @@
+2026-12-15 15:10:50 CST
+ 6761 39184 R    /usr/bin/osascript -e do shell script "set -e; TEMP=$(/usr/bin/mktemp /tmp/dsh-lid-awake-sudoers.XXXXXX); trap '/bin/rm -f \"$TEMP\"' EXIT; printf '%s\\n' 'hongyang ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1' > \"$TEMP\"; /usr/sbin/visudo -cf \"$TEMP\" >/dev/null; /usr/bin/install -m 0440 -o root -g wheel \"$TEMP\" '/etc/sudoers.d/dsh-lid-awake'" with prompt "DSH 需要一次管理员授权：安装一条只允许切换 pmset SleepDisabled 的本机规则，让“合盖继续运行”能在你再次开盖时自动恢复合盖睡眠。" with administrator privileges
+SleepDisabled: 0
+sudoers files before approval:
+sent TERM to osascript
+
+--- after TERM (no approval): ---
+ SleepDisabled		0
+sudoers files:
+{"phase":"idle","armedAt":null,"lastResetAt":null,"lastResetReason":null,"lastError":"无法安装管理员规则：Command failed: /usr/bin/osascript -e do shell script \"set -e; TEMP=$(/usr/bin/mktemp /tmp/dsh-lid-awake-sudoers.XXXXXX); trap '/bin/rm -f \\\"$TEMP\\\"' EXIT; printf '%s\\\\n' 'hongy

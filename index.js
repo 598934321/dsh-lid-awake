@@ -1,12 +1,16 @@
 /**
  * Host half of @local/dsh-lid-awake.
  *
- * Exposes two authenticated same-origin routes used by the composer toggle:
- *   POST /api/dsh-lid-awake/status -> {supported, armed}
- *   POST /api/dsh-lid-awake/set    -> {supported, armed, changed}
- * Changing SleepDisabled needs one macOS administrator authorization.
+ * Two authenticated same-origin POST routes feed the composer button:
+ *   /api/dsh-lid-awake/status -> one-shot snapshot (phase, reset info, ...)
+ *   /api/dsh-lid-awake/set    -> {armed:true} arms one shot; {armed:false} cancels it
+ *
+ * A background watcher checks AppleClamshellState; after a shot's lid is seen
+ * closed and later open, it restores SleepDisabled=0 automatically via the
+ * narrow sudoers rule installed on first use.
  */
-import { createLidAwakeController } from './lib/power.js'
+import { createSystemPower } from './lib/power.js'
+import { createOneShotService } from './lib/oneshot.js'
 
 export const ROUTE_BASE = '/api/dsh-lid-awake'
 
@@ -42,11 +46,11 @@ async function readJson(request) {
 }
 
 /**
- * Build the two route handlers. Exported separately so unit tests can drive
- * them without a running webserver.
- * @param {ReturnType<typeof createLidAwakeController>} controller
+ * Build the two route handlers. Exported separately so tests can drive them
+ * without a running webserver.
+ * @param {ReturnType<typeof createOneShotService>} service
  */
-export function createRouteHandlers(controller) {
+export function createRouteHandlers(service) {
   let queue = Promise.resolve()
   /** @param {() => Promise<any>} task */
   const enqueue = (task) => {
@@ -58,11 +62,7 @@ export function createRouteHandlers(controller) {
   /** @param {Request} request */
   async function handleStatus(request) {
     await readJson(request)
-    try {
-      return json({ ok: true, value: await controller.readState() })
-    } catch (error) {
-      return errorResponse(error)
-    }
+    return json({ ok: true, value: service.snapshot() })
   }
 
   /** @param {Request} request */
@@ -72,7 +72,9 @@ export function createRouteHandlers(controller) {
       return json({ ok: false, error: { code: 'bad-request', message: 'armed 必须是 true 或 false。' } }, 400)
     }
     try {
-      const value = await enqueue(() => controller.setArmed(body.armed))
+      const value = body.armed
+        ? await enqueue(() => service.arm())
+        : await enqueue(() => service.cancel())
       return json({ ok: true, value })
     } catch (error) {
       return errorResponse(error)
@@ -86,10 +88,10 @@ export function createRouteHandlers(controller) {
  * Register both routes on the Host Connection fetch registry (same-origin
  * requests carry the page credential). Returns a combined disposer.
  * @param {any} connection
- * @param {ReturnType<typeof createLidAwakeController>} controller
+ * @param {ReturnType<typeof createOneShotService>} service
  */
-export function registerRoutes(connection, controller) {
-  const { handleStatus, handleSet } = createRouteHandlers(controller)
+export function registerRoutes(connection, service) {
+  const { handleStatus, handleSet } = createRouteHandlers(service)
   const disposeStatus = connection.fetch.register({
     path: ROUTE_BASE + '/status',
     methods: ['POST'],
@@ -110,7 +112,12 @@ export function registerRoutes(connection, controller) {
 
 /** @param {any} ctx */
 export function apply(ctx) {
-  const controller = createLidAwakeController()
+  const power = createSystemPower()
+  const service = createOneShotService({ power, logger: ctx.logger })
+  void Promise.resolve(service.resume()).catch((error) => {
+    ctx.logger?.warn?.(`dsh-lid-awake: resume failed: ${error instanceof Error ? error.message : String(error)}`)
+  })
+
   let disposeRoutes = () => {}
 
   ctx.inject(['connection'], (scope) => {
@@ -121,7 +128,7 @@ export function apply(ctx) {
         return
       }
       try { disposeRoutes() } catch { /* previous injection was already disposed */ }
-      disposeRoutes = registerRoutes(connection, controller)
+      disposeRoutes = registerRoutes(connection, service)
       ctx.logger?.info?.('dsh-lid-awake: routes registered')
     } catch (error) {
       ctx.logger?.warn?.(`dsh-lid-awake: route registration failed: ${error instanceof Error ? error.message : String(error)}`)
@@ -132,5 +139,6 @@ export function apply(ctx) {
     const dispose = disposeRoutes
     disposeRoutes = () => {}
     try { dispose() } catch { /* best-effort unload */ }
+    service.dispose()
   }, 'dsh-lid-awake lifecycle')
 }

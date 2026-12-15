@@ -1,33 +1,50 @@
-# dsh-lid-awake — 合盖继续运行
+# dsh-lid-awake — 合盖继续运行（单次）
 
-给 DeepSeek Harness 的 Web/桌面界面加一个开关：**开启后，合上 MacBook 的盖子，DSH 还能继续工作。**
+给 DeepSeek Harness 的 Web/桌面界面加一个**单次**开关：点一下 → 合上 MacBook 盖子后 DSH 继续工作 → 下次打开盖子时，自动恢复默认的“合盖就睡眠”。
 
 ## 它怎么工作
 
-`caffeinate` 只会阻止 idle sleep，不会阻止“合上盖子”这条单独的睡眠路径。
-能压住合盖睡眠的是 macOS 的 `pmset` 系统睡眠开关：`/usr/bin/pmset -a disablesleep 1`（`pmset -g` 里显示为 `SleepDisabled 1`）。
-改这个开关需要 root 权限，所以插件通过 `osascript` 弹出一次 macOS 管理员验证（Touch ID / 登录密码）来执行，执行后再用 `pmset -g` 确认状态真的变了。
+- `caffeinate` 只阻止 idle sleep，不会阻止合盖这条睡眠路径。
+- 能压住合盖睡眠的是 macOS 的 `pmset` 开关：`/usr/bin/pmset -a disablesleep 1`（`pmset -g` 里是 `SleepDisabled 1`）。改它需要 root。
+- 插件在第一次使用时弹 **一次** macOS 管理员验证，安装一条范围极窄的本机 sudoers 规则：只允许当前用户执行这两个固定命令：
+
+  `/usr/bin/pmset -a disablesleep 0` 和 `/usr/bin/pmset -a disablesleep 1`
+
+  文件：`/etc/sudoers.d/dsh-lid-awake`。之后这次和下一次的启用 / 自动恢复都不再弹窗。
+- Host 每 750ms 读一次 `ioreg` 的 `AppleClamshellState`：看到 `关闭 → 打开` 的翻转，就用已安装的规则自动执行 `/usr/bin/pmset -a disablesleep 0`，并用 `pmset -g` 复核状态。
 
 ## 怎么用
 
 1. 在 DSH 会话输入框下方的统计行里，点 **合盖继续运行**。
-2. 首次开启会弹出 macOS 管理员验证。允许后按钮变绿，显示 **合盖运行中**，此时系统 `SleepDisabled` 为 1。（预期行为；成功授权路径尚未端到端实测，见 [docs/VERIFICATION.md](docs/VERIFICATION.md) §4。）
-3. 合上盖子。屏幕可以熄灭，但 macOS 不睡眠，DSH 的任务继续运行。
-4. 用完回来后，再次点击 **合盖运行中**，完成管理员验证后关闭开关，恢复正常合盖睡眠。
+2. 首次使用会弹出 macOS 管理员验证并按上面的说明安装规则；之后按钮显示 **已开启 · 请合盖**（`SleepDisabled=1`），可以直接合上盖子。下次再用不需要管理员验证。
+3. 合上盖子：屏幕熄灭，但系统不睡眠，DSH 任务继续运行。
+4. 下次打开盖子：Host 检测到 `AppleClamshellState` 从关闭回到打开，会**自动**把 `SleepDisabled` 还原为 0；界面短暂显示 **已恢复合盖睡眠**，然后回到 **合盖继续运行**。
 
-- 取消管理员验证不会改状态；界面显示“已取消 · 未更改”，几秒后回到真实状态。其他失败显示红色的“合盖设置失败”，详情里带原因和当前状态。
-- 按钮打开时读一次 `pmset -g`，之后每 5 秒和窗口重新获得焦点时再读；从终端或别的会话改了状态，按钮也会跟着对齐。
-- 状态来自系统本身（不是本地记忆），刷新页面 / 重开 DSH 后仍然显示真实状态。
+其他状态 / 操作：
+
+- 还没合盖就改主意：再点一下 **已开启 · 请合盖** → **正在取消…** → 回到 **合盖继续运行**（同时把 `SleepDisabled` 设回 0）。
+- 取消管理员验证：显示 **已取消 · 未更改**，不写规则、不改状态。
+- 失败：显示红色 **合盖设置失败**，详情里有原因和当前状态；6 秒后回到实际状态。
+- 按钮打开时会读 `status`，之后每 5 秒 + 窗口重新获得焦点/可见性变化时再读；状态以 Host 的一发状态机为准。
+- 一发状态保存在 `$DSH_HOME/lid-awake/state.json`（本机 `/Users/hongyang/.dsh/lid-awake/state.json`）。Host 重载后会继续盯状态；如果保存的是“盖子已合上”而现在已经开着，会立刻自动恢复。
+
+## 状态机
+
+```
+idle --点按钮--> armed ---检测到合盖--> closed ---检测到开盖--> idle（自动 disablesleep 0）
+                 |--点按钮取消--> idle（disablesleep 0）
+```
 
 ## 重要限制
 
 - 仅 macOS。
-- **每次开启或关闭都需要一次 macOS 管理员验证**（改 `SleepDisabled` 必须 root）。
-- 开启期间系统不会因闲置或合盖而睡眠：**会耗电、可能发热**。别把合着的电脑放进不通风的包里；用完尽快关闭。
-- **退出 DSH / 卸载插件不会自动把 SleepDisabled 改回 0**。请先关闭开关，或手动执行下面的恢复命令。
-- 它只改 SleepDisabled；不会阻止手动选择「睡眠」、低电量强制睡眠或系统关机，也不改屏幕亮度。
-- 多个会话里的按钮各自轮询同一个系统状态；一边切换后，另一边最多晚 5 秒刷新。
-- 手动恢复：
+- **首次使用要完成一次管理员验证**；它会在 `/etc/sudoers.d/dsh-lid-awake` 安装上面那一条只允许两条 pmset 命令的 NOPASSWD 规则。要移除：`sudo rm -f /etc/sudoers.d/dsh-lid-awake`。
+- **合盖期间 DSH 必须继续运行**（Host 的 watcher 在跑）。如果 DSH 在 armed/closed 时退出，`SleepDisabled` 可能仍然是 1；下次启动插件会继续恢复 / 盯着，急用时手动执行 `sudo pmset -a disablesleep 0`。
+- **退出 DSH / 卸载插件不会自动复位 SleepDisabled**。卸载前请确认按钮已回到 **合盖继续运行**，或手动执行上面的恢复命令。
+- 开启期间系统不会因闲置或合盖而睡眠：**会耗电、可能发热**。别把合着的电脑放进不通风的包里。
+- 它只改 SleepDisabled；不阻止手动「睡眠」、低电量强制睡眠或系统关机，也不改屏幕亮度。
+- 多个会话里的按钮各自轮询；Host 只有一份状态机。
+- 手动恢复 / 查询：
 
 ```sh
 sudo pmset -a disablesleep 0
@@ -38,44 +55,46 @@ pmset -g | grep SleepDisabled   # 应为 0
 
 本目录已通过 `plugin_manager` 的 `install_bundle` 以本地链接方式装进当前 `desktop` profile。
 
-需要手动安装时，在 DSH 的 **插件** 页用 **添加插件** 指向本目录，或用 `plugin_manager`：
+手动安装：在 DSH 的 **插件** 页 **添加插件** 指向本目录，或用 `plugin_manager`：
 
 ```
 action: install_bundle
 target: /Users/hongyang/dev/dsh-lid-awake
 ```
 
-卸载：在插件页禁用并移除该 bundle 即可；按钮和 `/api/dsh-lid-awake/*` 路由会一起卸掉。注意卸载不会替你恢复 `SleepDisabled`：请先关闭开关，或手动执行上面的 `sudo pmset -a disablesleep 0`。
+卸载：在插件页禁用并移除该 bundle。按钮和 `/api/dsh-lid-awake/*` 路由会一起卸掉；上面说过，请先把状态回到 idle（或手动 `sudo pmset -a disablesleep 0`）。
 
-## 配置
+## 配置 / 接口
 
-没有配置项。Host 注册两个同源、需登录凭据的 POST 路由：
+没有配置项。Host 注册两个同源、需要登录凭据的 POST 路由：
 
-- `/api/dsh-lid-awake/status`：只读 `pmset -g`，返回 `{supported, armed}`。
-- `/api/dsh-lid-awake/set`：`{armed: boolean}`；必要时弹管理员验证，执行 `pmset -a disablesleep 0|1`，并用 `pmset -g` 复核。
+- `/api/dsh-lid-awake/status` → `{ok:true,value:{supported,phase,armedAt,lastResetAt,lastResetReason,lastError}}`。`phase` 是 `idle | armed | closed`。
+- `/api/dsh-lid-awake/set`，body `{armed:boolean}`：`true` = 开始一次（必要时弹首次管理员验证）；`false` = 取消本次。
 
-没有常驻后台任务；`set` 请求在 Host 内串行执行（一次只弹一个管理员验证）。
+watcher 只在 `armed` / `closed` 时运行，回到 `idle` 或被卸载时清理停止；`set` 请求串行执行。
 
 ## 开发 / 验证
 
 ```sh
 cd /Users/hongyang/dev/dsh-lid-awake
-node --check index.js && node --check client.js && node --check lib/power.js
+node --check index.js && node --check client.js && node --check lib/power.js && node --check lib/oneshot.js
 node --test test/*.test.mjs
 ```
 
-测试全部注入假的 `run`/`controller`，不会真的调用 `pmset` 或弹管理员验证。完整验证记录和截图见 [docs/VERIFICATION.md](docs/VERIFICATION.md)。
+测试全部注入假的 `run` / `power` / `service`，不会真的调用 `pmset`、`ioreg` 或弹管理员验证。完整验证记录和截图见 [docs/VERIFICATION.md](docs/VERIFICATION.md)。
 
 结构：
 
 ```
 index.js              Host：connection.fetch 注册 status/set 路由 + 串行队列
-lib/power.js          pmset -g 解析、osascript 管理员调用、状态复核
-client.js             Client：conversation.composer.dock 的合盖开关
+lib/power.js          pmset -g / ioreg 解析、窄 sudoers 规则、管理员验证、sudo 设值
+lib/oneshot.js        idle→armed→closed→idle 状态机、750ms 盖子 watcher、持久化
+client.js             Client：conversation.composer.dock 的单次开关
 locale/{zh,en}.json   Plugin Manager 的标题 / 描述
 icon.svg              原创图标（笔电 + 闪电）
 cordis.patch.yml      Host bundle patch
 ```
+
 ## 参考
 
 - [Does caffeinate work with a MacBook lid closed? — clamshell.dev](https://clamshell.dev/guides/why-caffeinate-does-not-work-lid-closed)

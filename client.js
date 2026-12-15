@@ -10,49 +10,57 @@ window.__ModuleLoader__.load({
 
     const zh = {
       action: '合盖继续运行',
-      active: '合盖运行中',
+      armed: '已开启 · 请合盖',
+      closed: '合盖运行中',
       loading: '读取状态…',
       busyOn: '正在开启…',
-      busyOff: '正在关闭…',
+      busyOff: '正在取消…',
       unsupported: '仅支持 macOS',
       unknown: '状态未知',
       errorShort: '合盖设置失败',
-      hintOff: '点击开启“合盖继续运行”：合上 MacBook 盖子后，屏幕可以熄灭，但系统不睡眠，DSH 继续工作。首次开启会要求管理员验证。用完后请再点一下关闭；开启时会耗电并可能发热。',
-      hintOn: '合盖继续运行已开启（会耗电、可能发热）。用完请点这里关闭；退出 DSH 不会自动关闭它。',
+      restoredShort: '已恢复合盖睡眠',
+      cancelledShort: '已取消 · 未更改',
+      hintIdle: '点一下开启一次“合盖继续运行”：合上 MacBook 盖子后 DSH 继续工作；下次打开盖子会自动恢复正常合盖睡眠。首次使用会要求管理员验证。',
+      hintArmed: '已开启一次合盖运行，现在可以合上盖子。若改变主意，点击取消。',
+      hintClosed: '已检测到合盖，DSH 继续运行；再次打开盖子会自动恢复合盖睡眠。',
       hintBusy: '请完成 macOS 的管理员验证，或等待设置完成。',
       hintLoading: '正在读取系统的合盖睡眠设置。',
       hintUnknown: '暂时读不到系统睡眠设置，稍后会自动重试。',
       hintUnsupported: '合盖继续运行只支持 macOS。',
-      toastOn: '已开启：合盖后 DSH 会继续运行。',
-      toastOff: '已关闭：合盖会恢复 macOS 的正常睡眠。',
+      hintRestored: '检测到盖子重新打开，已自动恢复为默认的合盖睡眠。',
+      toastArmed: '已开启：现在可以合上盖子了。',
+      toastCancelled: '已取消：合盖继续运行没有开启。',
       cancelled: '已取消管理员验证，睡眠设置没有改变。',
-      cancelledShort: '已取消 · 未更改',
       errorDetail: '设置失败：{message}',
-      stillOn: '当前仍处于合盖继续运行状态。',
-      stillOff: '当前仍是关闭状态。',
+      stillArmed: '当前仍处于合盖继续运行状态。',
+      stillIdle: '当前仍是关闭状态。',
     }
     const en = {
-      action: 'Lid awake: off',
-      active: 'Lid awake: on',
+      action: 'Lid awake (one shot)',
+      armed: 'Armed · close lid now',
+      closed: 'Lid awake: on',
       loading: 'Checking lid sleep…',
-      busyOn: 'Enabling…',
-      busyOff: 'Disabling…',
+      busyOn: 'Arming…',
+      busyOff: 'Cancelling…',
       unsupported: 'macOS only',
       unknown: 'Lid awake state unknown',
       errorShort: 'Lid setting failed',
-      hintOff: 'Click to keep this Mac running when the lid is closed: the display can turn off while macOS keeps DSH running. The first enable asks for administrator approval. Click again to turn it off; while on it uses battery and can get warm.',
-      hintOn: 'Lid-closed awake is on (it uses battery and can get warm). Click to turn it off; exiting DSH does not turn it off.',
+      restoredShort: 'Lid sleep restored',
+      cancelledShort: 'Cancelled · unchanged',
+      hintIdle: 'Click once to keep this Mac running after you close the lid. The next time you open the lid, it automatically restores normal lid sleep. The first use asks for administrator approval.',
+      hintArmed: 'One lid-awake shot is armed. Close the lid now. Click to cancel if you change your mind.',
+      hintClosed: 'Lid close detected; DSH keeps running. Opening the lid again will automatically restore lid sleep.',
       hintBusy: 'Finish the macOS administrator prompt, or wait for the setting to complete.',
       hintLoading: 'Reading the macOS lid-sleep setting.',
       hintUnknown: 'Could not read the macOS lid-sleep setting yet. It will retry automatically.',
       hintUnsupported: 'Lid-closed awake is only available on macOS.',
-      toastOn: 'Enabled: DSH keeps running after the lid closes.',
-      toastOff: 'Disabled: closing the lid sleeps this Mac again.',
+      hintRestored: 'The lid was opened again; normal lid sleep has been restored automatically.',
+      toastArmed: 'Armed: you can close the lid now.',
+      toastCancelled: 'Cancelled: the one-shot lid awake is off.',
       cancelled: 'Administrator approval was cancelled. The sleep setting did not change.',
-      cancelledShort: 'Cancelled · unchanged',
       errorDetail: 'Could not change the setting: {message}',
-      stillOn: 'The lid-awake setting is still on.',
-      stillOff: 'The lid-awake setting is still off.',
+      stillArmed: 'The lid-awake shot is still armed.',
+      stillIdle: 'The lid-awake shot is still off.',
     }
 
     async function post(path, body) {
@@ -100,7 +108,7 @@ window.__ModuleLoader__.load({
     }
 
     function LidAwakeButton({ t }) {
-      const [armed, setArmed] = React.useState(null)
+      const [phase, setPhase] = React.useState(null)
       const [supported, setSupported] = React.useState(true)
       const [loadFailed, setLoadFailed] = React.useState(false)
       const [pending, setPending] = React.useState(null)
@@ -108,6 +116,7 @@ window.__ModuleLoader__.load({
       const [notice, setNotice] = React.useState(null)
       const mounted = React.useRef(true)
       const mutating = React.useRef(false)
+      const previousPhase = React.useRef(null)
 
       React.useEffect(() => {
         mounted.current = true
@@ -116,19 +125,31 @@ window.__ModuleLoader__.load({
 
       React.useEffect(() => {
         let stopped = false
+
+        function applySnapshot(value) {
+          const next = value.phase === 'armed' || value.phase === 'closed' ? value.phase : 'idle'
+          const previous = previousPhase.current
+          previousPhase.current = next
+          setPhase(next)
+          setSupported(value.supported !== false)
+          setLoadFailed(false)
+          if (previous !== null && previous !== 'idle' && next === 'idle' && value.lastResetReason === 'lid-opened') {
+            setNotice({ tone: 'success', label: t('restoredShort'), detail: t('hintRestored') })
+          }
+        }
+
         async function refresh() {
           if (mutating.current) return
           try {
             const value = await post('status', {})
             if (stopped || mutating.current) return
-            setSupported(value.supported !== false)
-            setArmed(value.armed === true)
-            setLoadFailed(false)
+            applySnapshot(value)
           } catch {
             if (stopped) return
             setLoadFailed(true)
           }
         }
+
         void refresh()
         const timer = setInterval(refresh, POLL_MS)
         const onWake = () => { void refresh() }
@@ -149,20 +170,23 @@ window.__ModuleLoader__.load({
       }, [notice])
 
       const onToggle = async () => {
-        if (pending !== null || armed === null || !supported || loadFailed) return
-        const target = !armed
+        if (pending !== null || phase === null || !supported || loadFailed) return
+        const isArmed = phase !== 'idle'
+        const target = isArmed ? 'cancel' : 'arm'
         setPending(target)
         setNotice(null)
         mutating.current = true
         try {
-          const value = await post('set', { armed: target })
+          const value = await post('set', { armed: target === 'arm' })
           if (!mounted.current) return
-          setArmed(value.armed === true)
-          setNotice({
-            tone: 'success',
-            label: value.armed ? t('active') : t('action'),
-            detail: value.armed ? t('toastOn') : t('toastOff'),
-          })
+          const next = value.phase === 'armed' || value.phase === 'closed' ? value.phase : 'idle'
+          previousPhase.current = next
+          setPhase(next)
+          setSupported(value.supported !== false)
+          setLoadFailed(false)
+          setNotice(target === 'arm'
+            ? { tone: 'success', label: t('armed'), detail: t('toastArmed') }
+            : { tone: 'success', label: t('cancelledShort'), detail: t('toastCancelled') })
         } catch (error) {
           if (!mounted.current) return
           const code = error instanceof Error ? error.code : undefined
@@ -173,7 +197,7 @@ window.__ModuleLoader__.load({
             label: cancelled ? t('cancelledShort') : t('errorShort'),
             detail: cancelled
               ? t('cancelled')
-              : t('errorDetail', { message }) + ' ' + (armed ? t('stillOn') : t('stillOff')),
+              : t('errorDetail', { message }) + ' ' + (isArmed ? t('stillArmed') : t('stillIdle')),
           })
         } finally {
           mutating.current = false
@@ -182,14 +206,14 @@ window.__ModuleLoader__.load({
       }
 
       const busy = pending !== null
-      const disabled = busy || !supported || armed === null || loadFailed
+      const disabled = busy || !supported || loadFailed || phase === null
+      const activeLook = !busy && phase !== null && phase !== 'idle' && (notice === null || notice.tone === 'success')
       const errorLook = !busy && notice?.tone === 'error'
-      const activeLook = !busy && armed === true && (notice === null || notice.tone === 'success')
 
       let label
       let explanation
       if (busy) {
-        label = pending ? t('busyOn') : t('busyOff')
+        label = pending === 'arm' ? t('busyOn') : t('busyOff')
         explanation = t('hintBusy')
       } else if (notice !== null) {
         label = notice.label
@@ -200,18 +224,21 @@ window.__ModuleLoader__.load({
       } else if (loadFailed) {
         label = t('unknown')
         explanation = t('hintUnknown')
-      } else if (armed === null) {
+      } else if (phase === null) {
         label = t('loading')
         explanation = t('hintLoading')
-      } else if (armed) {
-        label = t('active')
-        explanation = t('hintOn')
+      } else if (phase === 'armed') {
+        label = t('armed')
+        explanation = t('hintArmed')
+      } else if (phase === 'closed') {
+        label = t('closed')
+        explanation = t('hintClosed')
       } else {
         label = t('action')
-        explanation = t('hintOff')
+        explanation = t('hintIdle')
       }
 
-      const state = busy ? 'busy' : errorLook ? 'error' : !supported ? 'unsupported' : loadFailed ? 'unknown' : armed === null ? 'loading' : armed ? 'on' : 'off'
+      const state = busy ? 'busy' : errorLook ? 'error' : !supported ? 'unsupported' : loadFailed ? 'unknown' : phase === null ? 'loading' : phase
       const color = errorLook
         ? 'var(--dsw-alias-state-error-primary)'
         : activeLook
@@ -237,7 +264,7 @@ window.__ModuleLoader__.load({
             type: 'button',
             title: explanation,
             'aria-label': t('action'),
-            'aria-pressed': armed === true ? 'true' : 'false',
+            'aria-pressed': phase !== null && phase !== 'idle' ? 'true' : 'false',
             'aria-busy': busy ? 'true' : undefined,
             'data-lid-awake-state': state,
             disabled,

@@ -10,47 +10,55 @@ const req = (path, body) => new Request('http://localhost' + path, {
 
 const tick = () => new Promise((resolve) => setImmediate(resolve))
 
-test('status route returns the controller state and maps read errors', async () => {
-  const handlers = createRouteHandlers({
-    async readState() { return { supported: true, armed: false } },
-    async setArmed() { throw new Error('not used') },
-  })
-  const ok = await handlers.handleStatus(req(ROUTE_BASE + '/status', {}))
-  assert.equal(ok.status, 200)
-  assert.deepEqual(await ok.json(), { ok: true, value: { supported: true, armed: false } })
+function fakeService(overrides = {}) {
+  const calls = []
+  const base = {
+    snapshot() { return { supported: true, phase: 'idle', armedAt: null, lastResetAt: null, lastResetReason: null, lastError: null } },
+    async arm() { calls.push('arm'); return { ...base.snapshot(), phase: 'armed', armedAt: 10 } },
+    async cancel() { calls.push('cancel'); return { ...base.snapshot(), lastResetAt: 20, lastResetReason: 'cancelled' } },
+  }
+  return Object.assign(base, overrides, { calls })
+}
 
-  const failing = createRouteHandlers({
-    async readState() { throw Object.assign(new Error('no pmset'), { code: 'read-failed' }) },
-    async setArmed() { throw new Error('not used') },
+test('status returns the one-shot snapshot from the service', async () => {
+  const service = fakeService({
+    snapshot() { return { supported: true, phase: 'armed', armedAt: 1, lastResetAt: null, lastResetReason: null, lastError: null } },
   })
-  const res = await failing.handleStatus(req(ROUTE_BASE + '/status', {}))
-  assert.equal(res.status, 500)
-  assert.deepEqual(await res.json(), { ok: false, error: { code: 'read-failed', message: 'no pmset' } })
+  const handlers = createRouteHandlers(service)
+  const res = await handlers.handleStatus(req(ROUTE_BASE + '/status', {}))
+  assert.equal(res.status, 200)
+  assert.deepEqual(await res.json(), { ok: true, value: { supported: true, phase: 'armed', armedAt: 1, lastResetAt: null, lastResetReason: null, lastError: null } })
 })
 
-test('set route validates armed and returns the controller result', async () => {
-  const calls = []
-  const handlers = createRouteHandlers({
-    async readState() { return { supported: true, armed: false } },
-    async setArmed(armed) { calls.push(armed); return { supported: true, armed, changed: true } },
-  })
+test('set armed:true calls arm once and returns its snapshot', async () => {
+  const service = fakeService()
+  const handlers = createRouteHandlers(service)
+  const res = await handlers.handleSet(req(ROUTE_BASE + '/set', { armed: true }))
+  assert.equal(res.status, 200)
+  assert.equal((await res.json()).value.phase, 'armed')
+  assert.deepEqual(service.calls, ['arm'])
+})
 
+test('set armed:false calls cancel once and returns its snapshot', async () => {
+  const service = fakeService()
+  const handlers = createRouteHandlers(service)
+  const res = await handlers.handleSet(req(ROUTE_BASE + '/set', { armed: false }))
+  assert.equal(res.status, 200)
+  const body = await res.json()
+  assert.equal(body.value.phase, 'idle')
+  assert.equal(body.value.lastResetReason, 'cancelled')
+  assert.deepEqual(service.calls, ['cancel'])
+})
+
+test('set route validates armed and maps a cancelled admin prompt to 409', async () => {
+  const service = fakeService({
+    async arm() { throw Object.assign(new Error('已取消管理员验证。'), { code: 'cancelled' }) },
+  })
+  const handlers = createRouteHandlers(service)
   const bad = await handlers.handleSet(req(ROUTE_BASE + '/set', { armed: 'yes' }))
   assert.equal(bad.status, 400)
   assert.equal((await bad.json()).error.code, 'bad-request')
-  assert.deepEqual(calls, [])
 
-  const good = await handlers.handleSet(req(ROUTE_BASE + '/set', { armed: true }))
-  assert.equal(good.status, 200)
-  assert.deepEqual(await good.json(), { ok: true, value: { supported: true, armed: true, changed: true } })
-  assert.deepEqual(calls, [true])
-})
-
-test('set route maps a cancelled admin prompt to 409 with code cancelled', async () => {
-  const handlers = createRouteHandlers({
-    async readState() { return { supported: true, armed: false } },
-    async setArmed() { throw Object.assign(new Error('已取消管理员验证。'), { code: 'cancelled' }) },
-  })
   const res = await handlers.handleSet(req(ROUTE_BASE + '/set', { armed: true }))
   assert.equal(res.status, 409)
   const body = await res.json()
@@ -58,38 +66,28 @@ test('set route maps a cancelled admin prompt to 409 with code cancelled', async
   assert.equal(body.error.code, 'cancelled')
 })
 
-test('concurrent set requests are serialized (one admin prompt at a time)', async () => {
+test('concurrent set requests are serialized (no two admin prompts at once)', async () => {
   let releaseFirst
   const gate = new Promise((resolve) => { releaseFirst = resolve })
-  let active = 0
-  let max = 0
   const order = []
-  const handlers = createRouteHandlers({
-    async readState() { return { supported: true, armed: false } },
-    async setArmed(armed) {
-      active += 1
-      max = Math.max(max, active)
-      if (armed === true) await gate
-      order.push(armed)
-      active -= 1
-      return { supported: true, armed, changed: true }
-    },
+  const service = fakeService({
+    async arm() { order.push('arm-start'); await gate; order.push('arm-end'); return { ...fakeService().snapshot(), phase: 'armed' } },
+    async cancel() { order.push('cancel'); return { ...fakeService().snapshot() } },
   })
-
+  const handlers = createRouteHandlers(service)
   const first = handlers.handleSet(req(ROUTE_BASE + '/set', { armed: true }))
   await tick()
   const second = handlers.handleSet(req(ROUTE_BASE + '/set', { armed: false }))
   await tick()
-  assert.deepEqual(order, [])
+  assert.deepEqual(order, ['arm-start'])
   releaseFirst()
   const [a, b] = await Promise.all([first, second])
   assert.equal(a.status, 200)
   assert.equal(b.status, 200)
-  assert.deepEqual(order, [true, false])
-  assert.equal(max, 1)
+  assert.deepEqual(order, ['arm-start', 'arm-end', 'cancel'])
 })
 
-test('registerRoutes registers two POST routes and its disposer removes both', () => {
+test('registerRoutes registers both POST routes and its disposer removes both', () => {
   const registrations = []
   const connection = {
     fetch: {
@@ -99,10 +97,7 @@ test('registerRoutes registers two POST routes and its disposer removes both', (
       },
     },
   }
-  const dispose = registerRoutes(connection, {
-    async readState() { return { supported: true, armed: false } },
-    async setArmed() { return { supported: true, armed: true, changed: true } },
-  })
+  const dispose = registerRoutes(connection, fakeService())
   assert.deepEqual(registrations.map((r) => r.path), [ROUTE_BASE + '/status', ROUTE_BASE + '/set'])
   for (const route of registrations) {
     assert.deepEqual(route.methods, ['POST'])

@@ -38,8 +38,9 @@ test('client registers the composer dock toggle and both locale dictionaries', a
   assert.equal(registered.options.locale, 'dsh-lid-awake')
   assert.equal(dicts.ns, 'dsh-lid-awake')
   assert.equal(dicts.value.zh.action, '合盖继续运行')
-  assert.equal(dicts.value.zh.active, '合盖运行中')
-  assert.equal(dicts.value.en.action, 'Lid awake: off')
+  assert.equal(dicts.value.zh.armed, '已开启 · 请合盖')
+  assert.equal(dicts.value.zh.closed, '合盖运行中')
+  assert.equal(dicts.value.en.action, 'Lid awake (one shot)')
   assert.deepEqual(Object.keys(dicts.value.zh).sort(), Object.keys(dicts.value.en).sort())
   assert.equal(typeof registered.component, 'function')
 

@@ -1,51 +1,52 @@
-# 验证记录 — dsh-lid-awake
+# 验证记录 — dsh-lid-awake（单次自动恢复）
 
-采集时间：2026-12-15 14:53 CST。
+采集时间：2026-12-15 15:10 CST。
 环境：macOS 27.2.1 (26B131)，MacBookPro18,2，DSH 0.3.0-rc.2，profile `desktop`。
 
-## 0. 先纠正上一版
+## 0. 本次变更
 
-`@local/dsh-close-lid`（合盖睡眠按钮）已用 `plugin_manager remove_bundle` 卸载（回执 `changed:true, application:applied`），工作区目录也已删除。重拉 `list_bundles` 后已不含它。
+从“按键持久开关”改成**单次**：点一次 → 合盖后继续运行 → 下次开盖自动恢复默认合盖睡眠。
 
-新插件 `@local/dsh-lid-awake` 0.1.0，`link:/Users/hongyang/dev/dsh-lid-awake`。
+- `lib/oneshot.js`：`idle → armed → closed → idle` 状态机；`armed/closed` 时每 750ms 用 `ioreg` 读 `AppleClamshellState`，看到 `closed → open` 就自动 `pmset -a disablesleep 0`，复核后回 `idle`。状态存在 `$DSH_HOME/lid-awake/state.json`。
+- `lib/power.js`：新增 ioreg 盖子状态解析、首次授权的窄 sudoers 规则、`sudo -n pmset -a disablesleep 0|1`。
+- `index.js`：`/status` 返回 phase 等快照；`/set` 的 `armed:true` = arm，`armed:false` = cancel。
+- `client.js`：显示 已开启 · 请合盖 / 合盖运行中 / 已恢复合盖睡眠，并提示 6 秒。
 
 ## 1. 机制与权限
 
-- `man caffeinate` 对 `-i` 的定义是“prevent the system from idle sleeping”；它不处理合盖这条睡眠路径。
-- 尝试非 root 执行 `pmset -a disablesleep 1`：stderr 为 `'pmset' must be run as root...`，**exit code 仍是 0**，`pmset -g` 的 `SleepDisabled` 仍为 0。输出见 [evidence/pmset-state.txt](evidence/pmset-state.txt)。所以实现不信任 pmset 的退出码，而是每次改完都重新读 `pmset -g` 确认。
-- 插件通过 `osascript -e 'do shell script "/usr/bin/pmset -a disablesleep 1" with prompt "..." with administrator privileges'` 取得管理员授权，再复核 `SleepDisabled`。关闭同理（值 0）。
+- `man caffeinate`：`-i` 只是 “prevent the system from idle sleeping”，不能挡合盖；改用 `pmset` 的 `SleepDisabled`。
+- 非 root 尝试 `pmset -a disablesleep 1`：stderr `'pmset' must be run as root...`，**exit code 仍是 0**，`SleepDisabled` 仍是 0（[evidence/pmset-state.txt](evidence/pmset-state.txt)）。所以设置后每次都用 `pmset -g` 复核。
+- 真实 `ioreg -r -k AppleClamshellState -d 1` 返回 `"AppleClamshellState" = No`（当前开盖），约 23ms；`parseClamshellClosed` 单测覆盖 Yes/No。还没有实际见过 `Yes`（见 §4）。
+- 首次授权安装 `/etc/sudoers.d/dsh-lid-awake`，只允许当前用户执行两条精确命令：`/usr/bin/pmset -a disablesleep 0`、`/usr/bin/pmset -a disablesleep 1`。安装脚本先生成临时文件、`/usr/sbin/visudo -cf` 校验、再 `install -m 0440 -o root -g wheel`；生成的 AppleScript 已用 `osacompile` 编译通过。**没有**执行真实安装（见 §4）。
 
-## 2. 语法与单测
+## 2. 测试
 
 ```sh
 cd /Users/hongyang/dev/dsh-lid-awake
-node --check index.js && node --check client.js && node --check lib/power.js
+node --check index.js && node --check client.js && node --check lib/power.js && node --check lib/oneshot.js
 node --test test/*.test.mjs
 ```
 
-原始输出：[evidence/test-output.txt](evidence/test-output.txt)。`node --check` exit=0；`node --test`：**tests 18 / pass 18 / fail 0**，exit=0。
+原始输出：[evidence/test-output.txt](evidence/test-output.txt)。`node --check` exit=0；`node --test`：**tests 29 / pass 29 / fail 0**，exit=0。
 
-覆盖：SleepDisabled 解析；AppleScript 引号与命令拼装；`pmset -g` 读取；已是目标状态时不弹窗；成功路径只有 `pmset -g` → osascript → `pmset -g` 并复核；管理员取消 → code `cancelled`；osascript 假成功但状态没变 → code `not-applied`；非 macOS / 非法参数；status/set 两个路由与错误映射；并发 set 串行（一次只弹一个管理员验证）；`registerRoutes` 清理与 `apply` 注入；Client 注册 dock 开关与双语字典。全部注入假 run/controller，**没有真的改系统设置**。
+覆盖（全部注入假的 power/run，不会真的调用 pmset / ioreg，也不会弹窗）：
+
+- 单次状态机：首次 arm 走 sudo → 需要密码 → 安装管理员规则 → sudo set → `armed`；lid closed → `closed`；lid reopen → `setSleep(false)` → `idle`（`lastResetReason=lid-opened`）；cancel；恢复失败留 `closed` 并下一 tick 重试；已安装规则后不再弹管理员；`resume()` 在“保存 closed、现在 lid 开”时立即恢复，在 SleepDisabled 已为 false 时丢弃陈旧状态；dispose 清 watcher。
+- 解析 `pmset -g` SleepDisabled 与 `AppleClamshellState`；窄 sudoers 规则文本与安全安装脚本；sudo -n/pmset 参数精确；静默不改状态 → `not-applied`；取消/安装失败错误分类。
+- `/status` 快照、`/set` 的 arm/cancel 映射与 400/409；并发 set 串行；`registerRoutes` 两个同源 POST 路由与 disposer；`apply` 生命周期。
+- Client dock 注册、双语键完整、初始渲染烟测。
 
 ## 3. 安装与 UI 实证
 
-- `plugin_manager install_bundle` 回执：`application: applied`、`enabled: true`、`changed: true`、`warnings: []`。安装后状态：[evidence/installed-bundle.json](evidence/installed-bundle.json)、[evidence/installed-plugin.json](evidence/installed-plugin.json)（entry `include:lid-awake`, `fiberPhase: active`）。
-- 首屏加载后按钮从“读取状态…”变成 **合盖继续运行**（AXCheckBox/AXToggleButton，value `"0"`）→ 说明 Host 的 `/api/dsh-lid-awake/status` 同源路由经 `pmset -g` 读取成功。截图（1880×389 dock 裁切）：[evidence/off-dock.webp](evidence/off-dock.webp)；完整窗口 [evidence/off-full.webp](evidence/off-full.webp)。
-- 用 AXPress 触发该开关：界面进入 **正在开启…**（[evidence/busy-dock.webp](evidence/busy-dock.webp)）；同时 `ps` 捕获到 `osascript -e do shell script "/usr/bin/pmset -a disablesleep 1" with prompt ... with administrator privileges` 与 `SecurityAgent` 进程，`SleepDisabled` 仍为 0。见 [evidence/admin-prompt-attempt.txt](evidence/admin-prompt-attempt.txt)。
-- 没有输入管理员密码（不代填密码），向该 osascript 发 TERM 关闭验证弹窗。客户端收到失败后显示红色的 **合盖设置失败**（[evidence/cancel-dock.webp](evidence/cancel-dock.webp)），之后按 6 秒定时恢复为 **合盖继续运行**；期间重新读取 `SleepDisabled` 一直是 `0`。
-- 深色主题下同一按钮（仍是 off 状态）可读：[evidence/dark-dock.webp](evidence/dark-dock.webp)。验证后外观已恢复为原来的 **跟随系统**（深色=0，跟随系统=1）。
+- 安装：`plugin_manager install_bundle` 返回 `application: applied`；[evidence/installed-bundle.json](evidence/installed-bundle.json)（enabled, link）、[evidence/installed-plugin.json](evidence/installed-plugin.json)（`include:lid-awake`, `fiberPhase: active`）。改成单次版本后 `set_plugin` 也返回 `application: applied`；切会话重挂载后，按钮 help 变为单次文案：“点一下开启一次…下次打开盖子会自动恢复正常合盖睡眠”。
+- idle 下：截图 [evidence/off-dock.webp](evidence/off-dock.webp)（1880×389 裁切）、完整 [evidence/off-full.webp](evidence/off-full.webp)。AXCheckBox 的 help 是单次 hint，value `"0"`。
+- 点击时（200ms 后）AX 树：`AXCheckBox disabled … help="请完成 macOS 的管理员验证，或等待设置完成。"`；`ps` 捕获到 `/usr/bin/osascript -e do shell script "set -e; TEMP=$(…mktemp …) … visudo … install … sudoers.d/dsh-lid-awake" with prompt "DSH 需要一次管理员授权…"` 与 `SecurityAgent`。此时 `SleepDisabled: 0`、`/etc/sudoers.d` 为空（尚未批准）。原始捕获：[evidence/admin-install-prompt-attempt.txt](evidence/admin-install-prompt-attempt.txt)。
+- 没有填管理员密码；对 osascript 发 TERM 取消该验证。客户端收到错误后显示红色 **合盖设置失败**（含“无法安装管理员规则…当前仍是关闭状态”），截图 [evidence/install-error-dock.webp](evidence/install-error-dock.webp)；约 6 秒后自动回到 **合盖继续运行**。期间 `SleepDisabled` 始终为 0，`/etc/sudoers.d` 仍为空；`~/.dsh/lid-awake/state.json` 为 `phase:"idle"`、`lastError: 无法安装管理员规则…`。
 
 ## 4. 没有验证到的部分
 
-- **没有完成一次成功的管理员授权**（需要你本人输入登录密码 / Touch ID，不能代填）。因此也没直接观察到 `SleepDisabled=1` 后的状态标签，或真正合上盖子后 DSH 继续跑。成功路径由单测覆盖；首次真实使用请点开关，在系统弹窗中允许。
-- 没有测重启后 SleepDisabled 是否保留；每次加载/轮询都以 `pmset -g` 的真实值为准。
-- 没有实际关闭盖子（会让当前会话挂起）；此功能依赖 macOS 官方 `pmset` 开关语义（合盖不再睡眠），而非插件自身的循环。
-- 没有测试英文界面的实际渲染（英文词典已由 client-wiring 测试检查）。
-## 5. 独立 UX 评审后修正（2026-12-15 14:52 CST）
-
-- 取消不再报“失败”：`code === cancelled` → 中性 `已取消 · 未更改`；其他错误才红色 `合盖设置失败`，错误详情追加“当前仍处于…状态 / 当前仍是关闭状态”。
-- `aria-label` 固定为“合盖继续运行”（状态由 `aria-pressed` 表示），不再随 loading/busy/error 改名。
-- 轮询失败不再保留旧的绿色状态：`loadFailed` 时显示“状态未知”并禁用开关，等下一次成功读取或得到新结果。
-- 提示补充能耗与退出风险（`hintOn`/`hintOff` 写明耗电、发热、退出 DSH 不会自动关闭）。
-- README 把“管理员允许后变绿”的表述标为**预期行为、尚未端到端实测**，与 §4 对齐。
-- 应用修正后 `set_plugin` 重新加载返回 `application: applied`；off 态重新读到 `description="合盖继续运行"`、value 0，help 中已含“耗电并可能发热”。
+- **没有完成一次成功的管理员授权**（需要你输入登录密码 / Touch ID；我不能代填）。因此没有实测：管理员规则写入成功、`SleepDisabled=1`、`armed/closed` 的真实 UI 状态、`sudo -n pmset` 成功返回。
+- **没有实际合上/打开盖子**，所以“下次开盖自动恢复”的真实硬件事件没有端到端实测；状态机基于 `AppleClamshellState` 的转换由 fake lid 的 8 个单测覆盖，真实的 `ioreg` 只验证了当前开盖的读取。
+- 没有验证 sudoers 规则安装通过的 `sudo -n` 路径（只编译 AppleScript、生成脚本、单测脚本内容）。
+- 没有测试 DSH 重启后 `resume()` 的真实文件恢复（用临时 state file 测过 resume 逻辑）。
+- 没有测试完成授权后、在合盖状态下 DSH 真能继续跑；这依赖 `SleepDisabled=1` 的 macOS 语义。

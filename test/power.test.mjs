@@ -1,13 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  ADMIN_PROMPTS,
-  OSASCRIPT,
-  PMSET,
-  buildAdminScript,
-  createLidAwakeController,
-  parseSleepDisabled,
-  quoteAppleScript,
+  IOREG, INSTALL_PROMPT, OSASCRIPT, PMSET, SUDO, SUDOERS_COMMANDS, SUDOERS_PATH,
+  buildSudoersInstallAppleScript, buildSudoersInstallScript, createSystemPower,
+  isAdminCancelled, isSudoSetupRequired, parseClamshellClosed, parseSleepDisabled,
+  quoteAppleScript, shellSingleQuote, sudoersRule,
 } from '../lib/power.js'
 
 const pmsetOutput = (value) => [
@@ -20,108 +17,141 @@ const pmsetOutput = (value) => [
   '',
 ].join('\n')
 
-/** A fake machine: pmset -g reads state, osascript changes it. */
-function fakeMachine(initial) {
-  let value = initial
-  const calls = []
-  async function run(file, args) {
-    calls.push([file, [...args]])
-    if (file === PMSET) return { stdout: pmsetOutput(value ? 1 : 0), stderr: '' }
-    if (file === OSASCRIPT) {
-      const script = args.join(' ')
-      const match = /disablesleep ([01])/.exec(script)
-      if (match === null) throw new Error('unexpected osascript')
-      value = match[1] === '1'
-      return { stdout: '', stderr: '' }
-    }
-    throw new Error('unexpected executable ' + file)
-  }
-  return {
-    run,
-    calls,
-    get value() { return value },
-    set value(next) { value = next },
-  }
-}
+const lidOutput = (closed) => [
+  '+-o IOPMrootDomain',
+  '  | {',
+  `  |   "AppleClamshellState" = ${closed ? 'Yes' : 'No'}`,
+  `  |   "SleepDisabled" = ${closed ? 'Yes' : 'No'}`,
+  '  | }',
+].join('\n')
 
-test('parseSleepDisabled reads the SleepDisabled line and rejects garbage', () => {
+test('parseSleepDisabled reads the pmset SleepDisabled line', () => {
   assert.equal(parseSleepDisabled(pmsetOutput(0)), false)
   assert.equal(parseSleepDisabled(pmsetOutput(1)), true)
   assert.equal(parseSleepDisabled('Currently in use: sleep 0'), null)
   assert.equal(parseSleepDisabled(undefined), null)
 })
 
-test('quoteAppleScript and buildAdminScript target only pmset disablesleep', () => {
+test('parseClamshellClosed reads AppleClamshellState Yes/No', () => {
+  assert.equal(parseClamshellClosed(lidOutput(true)), true)
+  assert.equal(parseClamshellClosed(lidOutput(false)), false)
+  assert.equal(parseClamshellClosed('no such property'), null)
+})
+
+test('quoting and the narrow sudoers rule stay exact', () => {
   assert.equal(quoteAppleScript('a "b" \\ c'), '"a \\"b\\" \\\\ c"')
-  const on = buildAdminScript(true)
-  assert.match(on, /^do shell script "\/usr\/bin\/pmset -a disablesleep 1" with prompt /)
-  assert.match(on, /with administrator privileges$/)
-  assert.ok(on.includes(ADMIN_PROMPTS.on))
-  const off = buildAdminScript(false, 'custom')
-  assert.ok(off.includes('/usr/bin/pmset -a disablesleep 0'))
-  assert.ok(off.includes('with prompt "custom"'))
+  assert.equal(shellSingleQuote("it's"), "'it'\"'\"'s'")
+  const rule = sudoersRule('hongyang')
+  assert.equal(rule, 'hongyang ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1')
+  assert.deepEqual(SUDOERS_COMMANDS, ['/usr/bin/pmset -a disablesleep 0', '/usr/bin/pmset -a disablesleep 1'])
+  assert.throws(() => sudoersRule('bad user'))
+  assert.throws(() => sudoersRule('bad\nuser'))
 })
 
-test('readState returns supported/armed from pmset -g', async () => {
-  const machine = fakeMachine(false)
-  const controller = createLidAwakeController({ platform: 'darwin', run: machine.run })
-  assert.deepEqual(await controller.readState(), { supported: true, armed: false })
-  assert.deepEqual(machine.calls, [[PMSET, ['-g']]])
-  machine.value = true
-  assert.deepEqual(await controller.readState(), { supported: true, armed: true })
+test('the sudoers install script validates with visudo before installing root-owned 0440', () => {
+  const script = buildSudoersInstallScript('hongyang')
+  assert.ok(script.startsWith('set -e; TEMP=$(/usr/bin/mktemp '))
+  assert.ok(script.includes('trap '))
+  assert.ok(script.includes('/usr/sbin/visudo -cf "$TEMP" >/dev/null'))
+  assert.ok(script.includes('/usr/bin/install -m 0440 -o root -g wheel "$TEMP"'))
+  assert.ok(script.includes(SUDOERS_PATH))
+  assert.ok(script.includes('hongyang ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1'))
+  assert.ok(!script.includes('ALL ALL=') && !script.includes('NOPASSWD: ALL'))
 })
 
-test('setArmed returns changed:false without osascript when already in the desired state', async () => {
-  const machine = fakeMachine(false)
-  const controller = createLidAwakeController({ platform: 'darwin', run: machine.run })
-  assert.deepEqual(await controller.setArmed(false), { supported: true, armed: false, changed: false })
-  assert.equal(machine.calls.filter(([file]) => file === OSASCRIPT).length, 0)
+test('the install AppleScript asks for admin privileges with a clear prompt', () => {
+  const script = buildSudoersInstallAppleScript('hongyang')
+  assert.match(script, /^do shell script /)
+  assert.ok(script.endsWith('with administrator privileges'))
+  assert.ok(script.includes('with prompt '))
+  assert.ok(script.includes(INSTALL_PROMPT.slice(0, 20)))
 })
 
-test('setArmed runs pmset through osascript, then verifies SleepDisabled with pmset -g', async () => {
-  const machine = fakeMachine(false)
-  const controller = createLidAwakeController({ platform: 'darwin', run: machine.run })
-
-  assert.deepEqual(await controller.setArmed(true), { supported: true, armed: true, changed: true })
-  assert.equal(machine.value, true)
-  assert.deepEqual(machine.calls.map(([file]) => file), [PMSET, OSASCRIPT, PMSET])
-  const script = machine.calls[1][1][1]
-  assert.ok(script.includes('/usr/bin/pmset -a disablesleep 1'))
-  assert.ok(script.includes('with administrator privileges'))
-  assert.ok(script.includes('with prompt'))
-
-  assert.deepEqual(await controller.setArmed(false), { supported: true, armed: false, changed: true })
-  assert.equal(machine.value, false)
+test('error classifiers recognize sudo setup needed and user cancellation', () => {
+  assert.equal(isSudoSetupRequired(new Error('sudo: a password is required')), true)
+  assert.equal(isSudoSetupRequired(new Error('sudo: no tty present')), true)
+  assert.equal(isSudoSetupRequired(new Error('permission denied')), false)
+  assert.equal(isAdminCancelled(new Error('execution error: User canceled. (-128)')), true)
+  assert.equal(isAdminCancelled(new Error('something else')), false)
 })
 
-test('a cancelled admin prompt is reported with code cancelled', async () => {
-  const run = async (file) => {
+test('createSystemPower reads SleepDisabled and lid state through the exact commands', async () => {
+  const calls = []
+  const run = async (file, args) => {
+    calls.push([file, args])
     if (file === PMSET) return { stdout: pmsetOutput(0), stderr: '' }
-    throw new Error('execution error: User canceled. (-128)')
+    if (file === IOREG) return { stdout: lidOutput(false), stderr: '' }
+    throw new Error('unexpected executable ' + file)
   }
-  const controller = createLidAwakeController({ platform: 'darwin', run })
-  await assert.rejects(() => controller.setArmed(true), (error) => error.code === 'cancelled')
+  const power = createSystemPower({ platform: 'darwin', run, username: 'hongyang' })
+  assert.equal(await power.readSleepDisabled(), false)
+  assert.equal(await power.readLidClosed(), false)
+  assert.deepEqual(calls, [
+    [PMSET, ['-g']],
+    [IOREG, ['-r', '-k', 'AppleClamshellState', '-d', '1']],
+  ])
 })
 
-test('a silent no-op from pmset is rejected as not-applied', async () => {
+test('setSleepDisabledWithSudo uses sudo -n + exact pmset args and verifies the state', async () => {
+  let sleep = false
+  const calls = []
+  const run = async (file, args) => {
+    calls.push([file, args])
+    if (file === SUDO) {
+      assert.deepEqual(args, ['-n', PMSET, '-a', 'disablesleep', '1'])
+      sleep = true
+      return { stdout: '', stderr: '' }
+    }
+    if (file === PMSET) return { stdout: pmsetOutput(sleep ? 1 : 0), stderr: '' }
+    throw new Error('unexpected')
+  }
+  const power = createSystemPower({ platform: 'darwin', run, username: 'hongyang' })
+  assert.equal(await power.setSleepDisabledWithSudo(true), true)
+  assert.equal(sleep, true)
+  assert.deepEqual(calls.map(([file]) => file), [SUDO, PMSET])
+})
+
+test('setSleepDisabledWithSudo rejects a silent no-op', async () => {
   const run = async (file) => {
+    if (file === SUDO) return { stdout: '', stderr: '' }
     if (file === PMSET) return { stdout: pmsetOutput(0), stderr: '' }
-    return { stdout: '', stderr: '' } // osascript exits 0 but state stays 0
+    throw new Error('unexpected')
   }
-  const controller = createLidAwakeController({ platform: 'darwin', run })
-  await assert.rejects(() => controller.setArmed(true), (error) => error.code === 'not-applied')
+  const power = createSystemPower({ platform: 'darwin', run, username: 'hongyang' })
+  await assert.rejects(() => power.setSleepDisabledWithSudo(true), (error) => error.code === 'not-applied')
 })
 
-test('non-macOS is reported as unsupported', async () => {
-  const controller = createLidAwakeController({
-    platform: 'linux',
-    run: async () => { throw new Error('must not run') },
+test('installSudoersWithAdminPrompt runs osascript and maps cancellation', async () => {
+  const seen = []
+  const ok = createSystemPower({
+    platform: 'darwin',
+    username: 'hongyang',
+    run: async (file, args) => { seen.push([file, args]); return { stdout: '', stderr: '' } },
   })
-  assert.deepEqual(await controller.readState(), { supported: false, armed: false })
-  await assert.rejects(() => controller.setArmed(true), (error) => error.code === 'unsupported')
+  await ok.installSudoersWithAdminPrompt()
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0][0], OSASCRIPT)
+  assert.equal(seen[0][1][0], '-e')
+  assert.ok(seen[0][1][1].includes('with administrator privileges'))
+
+  const cancelled = createSystemPower({
+    platform: 'darwin', username: 'hongyang',
+    run: async () => { throw new Error('execution error: User canceled. (-128)') },
+  })
+  await assert.rejects(() => cancelled.installSudoersWithAdminPrompt(), (error) => error.code === 'cancelled')
+
+  const failed = createSystemPower({
+    platform: 'darwin', username: 'hongyang',
+    run: async () => { throw new Error('visudo: syntax error') },
+  })
+  await assert.rejects(() => failed.installSudoersWithAdminPrompt(), (error) => error.code === 'install-failed')
 })
 
-test('invalid setArmed input is rejected', async () => {
-  const controller = createLidAwakeController({ platform: 'darwin', run: fakeMachine(false).run })
-  await assert.rejects(() => controller.setArmed('yes'), (error) => error.code === 'bad-request')
+test('non-macOS reports supported:false and never shells out', async () => {
+  let called = 0
+  const power = createSystemPower({ platform: 'linux', username: 'hongyang', run: async () => { called += 1; return { stdout: '' } } })
+  assert.equal(power.supported, false)
+  assert.equal(await power.readSleepDisabled(), false)
+  assert.equal(await power.readLidClosed(), false)
+  assert.equal(called, 0)
 })

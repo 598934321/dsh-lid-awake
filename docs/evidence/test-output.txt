@@ -1,31 +1,42 @@
-2026-12-15 14:52:43 CST
-$ node --check index.js && node --check client.js && node --check lib/power.js
+2026-12-15 15:11:07 CST
+$ node --check index.js && node --check client.js && node --check lib/power.js && node --check lib/oneshot.js
 exit=0
 $ node --test test/*.test.mjs
-✔ client registers the composer dock toggle and both locale dictionaries (8.384041ms)
-✔ manifest points at present runtime and locale resources (4.75225ms)
-✔ host entry exports the route helpers and apply (0.22075ms)
-✔ parseSleepDisabled reads the SleepDisabled line and rejects garbage (3.538583ms)
-✔ quoteAppleScript and buildAdminScript target only pmset disablesleep (0.586791ms)
-✔ readState returns supported/armed from pmset -g (2.779333ms)
-✔ setArmed returns changed:false without osascript when already in the desired state (0.805833ms)
-✔ setArmed runs pmset through osascript, then verifies SleepDisabled with pmset -g (0.672917ms)
-✔ a cancelled admin prompt is reported with code cancelled (1.688333ms)
-✔ a silent no-op from pmset is rejected as not-applied (0.446041ms)
-✔ non-macOS is reported as unsupported (0.33375ms)
-✔ invalid setArmed input is rejected (1.326ms)
-✔ status route returns the controller state and maps read errors (13.233916ms)
-✔ set route validates armed and returns the controller result (4.406084ms)
-✔ set route maps a cancelled admin prompt to 409 with code cancelled (1.250083ms)
-✔ concurrent set requests are serialized (one admin prompt at a time) (9.598417ms)
-✔ registerRoutes registers two POST routes and its disposer removes both (0.589458ms)
-✔ apply injects connection and registers both routes; lifecycle disposes them (0.591375ms)
-ℹ tests 18
+✔ client registers the composer dock toggle and both locale dictionaries (7.550667ms)
+✔ manifest points at present runtime and locale resources (3.818458ms)
+✔ host entry exports the route helpers and apply (0.221959ms)
+✔ arm installs the rule on first use, then waits for lid close; reopen auto-restores (10.46575ms)
+✔ a second arm (rule already installed) does not ask for admin again (1.801958ms)
+✔ cancel before closing restores SleepDisabled=0 and marks the manual reason (1.74075ms)
+✔ a failed automatic restore leaves the shot closed and retries on the next tick (2.542292ms)
+✔ resume restores immediately when the saved phase is closed and the lid is now open (3.371333ms)
+✔ resume discards stale armed state when SleepDisabled is already false (1.912625ms)
+✔ dispose stops the watcher (1.215625ms)
+✔ non-macOS arm is rejected as unsupported (1.186292ms)
+✔ parseSleepDisabled reads the pmset SleepDisabled line (2.381416ms)
+✔ parseClamshellClosed reads AppleClamshellState Yes/No (0.354ms)
+✔ quoting and the narrow sudoers rule stay exact (2.266375ms)
+✔ the sudoers install script validates with visudo before installing root-owned 0440 (0.742708ms)
+✔ the install AppleScript asks for admin privileges with a clear prompt (0.383166ms)
+✔ error classifiers recognize sudo setup needed and user cancellation (0.517459ms)
+✔ createSystemPower reads SleepDisabled and lid state through the exact commands (0.501833ms)
+✔ setSleepDisabledWithSudo uses sudo -n + exact pmset args and verifies the state (0.352959ms)
+✔ setSleepDisabledWithSudo rejects a silent no-op (0.636375ms)
+✔ installSudoersWithAdminPrompt runs osascript and maps cancellation (0.792ms)
+✔ non-macOS reports supported:false and never shells out (0.199875ms)
+✔ status returns the one-shot snapshot from the service (11.019709ms)
+✔ set armed:true calls arm once and returns its snapshot (1.723459ms)
+✔ set armed:false calls cancel once and returns its snapshot (1.0905ms)
+✔ set route validates armed and maps a cancelled admin prompt to 409 (3.508291ms)
+✔ concurrent set requests are serialized (no two admin prompts at once) (7.253ms)
+✔ registerRoutes registers both POST routes and its disposer removes both (0.595667ms)
+✔ apply injects connection and registers both routes; lifecycle disposes them (4.958792ms)
+ℹ tests 29
 ℹ suites 0
-ℹ pass 18
+ℹ pass 29
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 354.954167
+ℹ duration_ms 391.030458
 exit=0
