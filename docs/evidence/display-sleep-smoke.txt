@@ -1,0 +1,12 @@
+2026-12-15 15:24:02 CST
+sysadminctl -screenLock status  -> screenLock is off (before the smoke test)
+$ pmset displaysleepnow
+displaysleepnow_exit=0
+$ sleep 1; caffeinate -u -t 1
+woke
+$ pmset -g | grep SleepDisabled
+ SleepDisabled		0
+
+After wake: dshWin.getAccessibilityTree() still returned the DSH window and the 合盖继续运行 button; a screenshot was successfully captured.
+
+This only proves displaysleepnow works without root and the display can be woken. The closed-lid path still needs the user to retry.

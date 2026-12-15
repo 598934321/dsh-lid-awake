@@ -68,4 +68,4 @@ node --test test/*.test.mjs
 - 根因：`pmset -a disablesleep 1` 只阻止系统睡眠，macOS 在合盖时不再自动把显示器关掉。
 - 修复：`lib/power.js` 增 `sleepDisplay()`（`/usr/bin/pmset displaysleepnow`，无需 root）；`lib/oneshot.js` 在 armed→closed（以及 closed 且仍合盖时重试）调用一次，并记录 `displayOffRequested`，开盖后复位；每次新 shot 也复位。
 - 测试：新增 1 项 `sleepDisplay invokes pmset displaysleepnow without sudo`，并在主流程测试断言闭盖刚触发时只调用一次、closed 期间不重复；**32 pass / 0 fail**（[evidence/test-output.txt](evidence/test-output.txt) 已更新）。
-- 这个修复还没有被用户再次合盖验证；`pmset displaysleepnow` 也没有在验证环境里真的执行（避免把当前屏幕熄掉）。
+- 另做了 `displaysleepnow` 冒烟测试（15:24）：`sysadminctl -screenLock status` 为 screenLock is off；运行 `pmset displaysleepnow` exit=0，屏幕熄掉后 `caffeinate -u -t 1` 唤醒成功，DSH 窗口/按钮仍可读；见 [evidence/display-sleep-smoke.txt](evidence/display-sleep-smoke.txt)。这只证明命令无需 root 且可唤醒；**修复后的合盖熄屏还需用户再次合盖确认**。
