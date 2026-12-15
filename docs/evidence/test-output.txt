@@ -1,0 +1,31 @@
+2026-12-15 14:52:43 CST
+$ node --check index.js && node --check client.js && node --check lib/power.js
+exit=0
+$ node --test test/*.test.mjs
+✔ client registers the composer dock toggle and both locale dictionaries (8.384041ms)
+✔ manifest points at present runtime and locale resources (4.75225ms)
+✔ host entry exports the route helpers and apply (0.22075ms)
+✔ parseSleepDisabled reads the SleepDisabled line and rejects garbage (3.538583ms)
+✔ quoteAppleScript and buildAdminScript target only pmset disablesleep (0.586791ms)
+✔ readState returns supported/armed from pmset -g (2.779333ms)
+✔ setArmed returns changed:false without osascript when already in the desired state (0.805833ms)
+✔ setArmed runs pmset through osascript, then verifies SleepDisabled with pmset -g (0.672917ms)
+✔ a cancelled admin prompt is reported with code cancelled (1.688333ms)
+✔ a silent no-op from pmset is rejected as not-applied (0.446041ms)
+✔ non-macOS is reported as unsupported (0.33375ms)
+✔ invalid setArmed input is rejected (1.326ms)
+✔ status route returns the controller state and maps read errors (13.233916ms)
+✔ set route validates armed and returns the controller result (4.406084ms)
+✔ set route maps a cancelled admin prompt to 409 with code cancelled (1.250083ms)
+✔ concurrent set requests are serialized (one admin prompt at a time) (9.598417ms)
+✔ registerRoutes registers two POST routes and its disposer removes both (0.589458ms)
+✔ apply injects connection and registers both routes; lifecycle disposes them (0.591375ms)
+ℹ tests 18
+ℹ suites 0
+ℹ pass 18
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 354.954167
+exit=0

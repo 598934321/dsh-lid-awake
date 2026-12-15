@@ -1,0 +1,7 @@
+{
+  "entryId": "include:lid-awake",
+  "moduleName": "@local/dsh-lid-awake",
+  "enabled": true,
+  "fiberPhase": "active",
+  "patchId": "lid-awake"
+}

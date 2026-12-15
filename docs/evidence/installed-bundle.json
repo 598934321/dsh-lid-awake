@@ -1,0 +1,20 @@
+{
+  "name": "@local/dsh-lid-awake",
+  "official": false,
+  "availability": "profile",
+  "version": "0.1.0",
+  "description": "Keeps DSH running after the MacBook lid closes, with a composer toggle.",
+  "source": "link:/Users/hongyang/dev/dsh-lid-awake",
+  "enabled": true,
+  "installed": true,
+  "optional": false,
+  "removable": true,
+  "rows": [
+    {
+      "rowId": "lid-awake",
+      "moduleName": "@local/dsh-lid-awake",
+      "entryId": "include:lid-awake"
+    }
+  ],
+  "overrides": []
+}

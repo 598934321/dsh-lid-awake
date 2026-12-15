@@ -1,0 +1,4 @@
+# dsh-lid-awake — one host row: SleepDisabled read/set routes + composer toggle.
+- insert:
+    - id: lid-awake
+      name: '@local/dsh-lid-awake'

@@ -1,0 +1,9 @@
+2026-12-15 14:44:24 CST
+$ pmset -g | grep SleepDisabled
+ SleepDisabled		0
+$ pmset -a disablesleep 1    # without sudo
+'pmset' must be run as root...
+exit=0
+$ pmset -g | grep SleepDisabled   # after the rejected change
+ SleepDisabled		0
+$ pgrep -fl osascript-disablesleep

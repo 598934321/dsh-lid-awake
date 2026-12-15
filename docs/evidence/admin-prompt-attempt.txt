@@ -1,0 +1,10 @@
+2026-12-15 14:43:32 CST
+44806 39184 S    /usr/bin/osascript -e do shell script "/usr/bin/pmset -a disablesleep 1" with prompt "允许 DSH 关闭合盖睡眠：合上 MacBook 盖子后继续运行。" with administrator privileges
+44809     1 R    /System/Library/Frameworks/Security.framework/Versions/A/MachServices/SecurityAgent.bundle/Contents/MacOS/SecurityAgent
+SleepDisabled: 0
+sent TERM to osascript
+--- after sending TERM to our osascript (no password entered) ---
+2026-12-15 14:44:02 CST
+SleepDisabled 0
+osascript prompt processes remaining: 0
+UI: AXCheckBox "合盖设置失败" = "0" (red), then auto-reset to "合盖继续运行" after ~6s

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Lid-closed awake",
+    "description": "Adds a “Lid awake” toggle in the statistics row below the composer. Enable it to keep this Mac running after the lid closes (the display may turn off, but macOS does not sleep, so DSH keeps working). The first enable asks for macOS administrator approval. Click again to restore normal sleep. macOS only; it does not prevent a drained battery or forced sleep."
+  }
+}
