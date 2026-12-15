@@ -21,10 +21,8 @@ window.__ModuleLoader__.load({
       restoredShort: '已恢复合盖睡眠',
       cancelledShort: '已取消 · 未更改',
       cancelledDoneShort: '已取消 · 已恢复睡眠',
-      restoreFailedShort: '自动恢复失败 · 点此关闭',
+      restoreFailedShort: '合盖运行异常 · 点此关闭',
       armedErrorShort: '读取盖子状态失败',
-      restoreFailedDetail: '开盖后自动恢复合盖睡眠失败：{message}。仍处于合盖继续运行状态；点击可立即关闭。',
-      armedErrorDetail: '读取盖子状态失败：{message}。仍在等待合盖；稍后自动重试。',
       hintIdle: '点一下开启一次“合盖继续运行”：合上 MacBook 盖子后 DSH 继续工作；下次打开盖子会自动恢复正常合盖睡眠。首次使用会要求管理员验证。',
       hintArmed: '已开启一次合盖运行，现在可以合上盖子。若改变主意，点击取消。',
       hintClosed: '已检测到合盖，DSH 继续运行；再次打开盖子会自动恢复合盖睡眠。',
@@ -53,10 +51,8 @@ window.__ModuleLoader__.load({
       restoredShort: 'Lid sleep restored',
       cancelledShort: 'Cancelled · unchanged',
       cancelledDoneShort: 'Cancelled · sleep restored',
-      restoreFailedShort: 'Auto-restore failed · click to turn off',
+      restoreFailedShort: 'Lid-awake error · click to turn off',
       armedErrorShort: 'Lid state read failed',
-      restoreFailedDetail: 'Could not restore lid sleep after reopening: {message}. The lid-awake shot is still on; click to turn it off now.',
-      armedErrorDetail: 'Could not read the lid state: {message}. Still waiting for the lid to close; retrying automatically.',
       hintIdle: 'Click once to keep this Mac running after you close the lid. The next time you open the lid, it automatically restores normal lid sleep. The first use asks for administrator approval.',
       hintArmed: 'One lid-awake shot is armed. Close the lid now. Click to cancel if you change your mind.',
       hintClosed: 'Lid close detected; DSH keeps running. Opening the lid again will automatically restore lid sleep.',
@@ -243,9 +239,7 @@ window.__ModuleLoader__.load({
         explanation = t('hintLoading')
       } else if (hostErrorLook) {
         label = phase === 'closed' ? t('restoreFailedShort') : t('armedErrorShort')
-        explanation = phase === 'closed'
-          ? t('restoreFailedDetail', { message: hostError })
-          : t('armedErrorDetail', { message: hostError })
+        explanation = hostError
       } else if (phase === 'armed') {
         label = t('armed')
         explanation = t('hintArmed')

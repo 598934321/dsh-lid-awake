@@ -1,0 +1,10 @@
+2026-12-15 16:18 CST — brightness-only dim test (DisplayServices, no pmset display sleep)
+
+Read before: brightness 0.48381513357162476 (CGMainDisplayID=1)
+DisplayServicesSetBrightness(display, 0.0) rc=0 -> read back 0.0
+cua.getCapabilities().sessionLocked after 500ms at brightness 0: false
+dshWin.getAccessibilityTree() at brightness 0: succeeded (UI still accessible)
+DisplayServicesSetBrightness(display, 0.48381513357162476) rc=0 -> read back 0.48381513357162476
+
+api: CoreGraphics.CGMainDisplayID + DisplayServicesGetBrightness/SetBrightness (private framework, loaded via ctypes; /usr/bin/python3).
+Also tested previously: pmset displaysleepnow 15:24 exit 0 and caffeinate -u woke the display, but on the real closed-lid cycle the session then showed CGSSessionScreenIsLocked=true (CUA SESSION_LOCKED).

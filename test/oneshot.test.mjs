@@ -15,6 +15,7 @@ function fakePower(options = {}) {
   let lidClosed = options.lidClosed ?? false
   let ruleInstalled = options.ruleInstalled ?? false
   let failRestore = false
+  let brightness = options.brightness ?? 0.48
   const calls = []
   return {
     supported: options.supported ?? true,
@@ -27,7 +28,9 @@ function fakePower(options = {}) {
     failNextRestore(next = true) { failRestore = next },
     async readSleepDisabled() { calls.push(['readSleepDisabled']); return sleepDisabled },
     async readLidClosed() { calls.push(['readLidClosed']); return lidClosed },
-    async sleepDisplay() { calls.push(['sleepDisplay']) },
+    get brightness() { return brightness },
+    async readBrightness() { calls.push(['readBrightness']); return brightness },
+    async setBrightness(value) { calls.push(['setBrightness', value]); brightness = value },
     async setSleepDisabledWithSudo(armed) {
       calls.push(['setSleep', armed])
       if (!ruleInstalled) throw new Error('sudo: a password is required')
@@ -76,9 +79,11 @@ test('arm installs the rule on first use, then waits for lid close; reopen auto-
     await svc.tick()
     assert.equal(svc.snapshot().phase, 'closed')
     assert.equal(power.sleepDisabled, true)
-    assert.equal(power.calls.filter(([name]) => name === 'sleepDisplay').length, 1, 'closing the lid requests display sleep')
+    assert.equal(power.calls.filter(([name]) => name === 'setBrightness').length, 1, 'closing the lid dims the backlight')
+    assert.deepEqual(power.calls.filter(([name]) => name === 'setBrightness')[0], ['setBrightness', 0])
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).savedBrightness, 0.48)
     await svc.tick()
-    assert.equal(power.calls.filter(([name]) => name === 'sleepDisplay').length, 1, 'does not repeat while already off')
+    assert.equal(power.calls.filter(([name]) => name === 'setBrightness').length, 1, 'does not repeat while already dark')
 
     power.setLid(false)
     await svc.tick()
@@ -87,6 +92,7 @@ test('arm installs the rule on first use, then waits for lid close; reopen auto-
     assert.equal(after.lastResetReason, 'lid-opened')
     assert.equal(after.lastResetAt, 123456789)
     assert.equal(power.sleepDisabled, false)
+    assert.equal(power.brightness, 0.48, 'reopening restores the saved brightness')
     assert.equal(watchers[0].cleared, true)
     assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).phase, 'idle')
   } finally { cleanup() }

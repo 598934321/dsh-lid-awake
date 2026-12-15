@@ -12,13 +12,13 @@
 
   文件：`/etc/sudoers.d/dsh-lid-awake`。之后这次和下一次的启用 / 自动恢复都不再弹窗。
 - Host 每 750ms 读一次 `ioreg` 的 `AppleClamshellState`：看到 `关闭 → 打开` 的翻转，就用已安装的规则自动执行 `/usr/bin/pmset -a disablesleep 0`，并用 `pmset -g` 复核状态。
-- 只设 `SleepDisabled` 时，macOS 合盖后不会再自动熄屏；所以 Host 在检测到合盖时会调用 `pmset displaysleepnow`（不需要 root）把屏幕关掉。合着盖子时系统保持运行，屏幕是黑的。
+- 只设 `SleepDisabled` 时，macOS 合盖后不会再自动熄屏；而用 `pmset displaysleepnow` 熄屏会让 macOS 锁屏（CUA 返回 `SESSION_LOCKED`，任务停）。所以 Host 通过 DisplayServices 只把**内置屏幕背光**设成 0（display 仍是 logically awake，不锁屏），并保存原亮度，开盖时恢复。
 
 ## 怎么用
 
 1. 在 DSH 会话输入框下方的统计行里，点 **合盖继续运行**。
 2. 首次使用会弹出 macOS 管理员验证并按上面的说明安装规则；之后按钮显示 **已开启 · 请合盖**（`SleepDisabled=1`），可以直接合上盖子。下次再用不需要管理员验证。
-3. 合上盖子：Host 检测到后调用 `pmset displaysleepnow` → 屏幕熄灭，但系统不睡眠，DSH 任务继续运行。
+3. 合上盖子：Host 检测到后把内置屏幕背光设为 0 → 屏幕黑；系统不睡眠，**也不锁屏**，DSH/CUA 任务继续运行。
 4. 下次打开盖子：Host 检测到 `AppleClamshellState` 从关闭回到打开，会**自动**把 `SleepDisabled` 还原为 0；界面短暂显示 **已恢复合盖睡眠**，然后回到 **合盖继续运行**。
 
 其他状态 / 操作：
@@ -26,7 +26,7 @@
 - 还没合盖就改主意：再点一下 **已开启 · 请合盖** → **正在取消…** → 短暂显示 **已取消 · 已恢复睡眠** → 回到 **合盖继续运行**（同时把 `SleepDisabled` 设回 0）。
 - 取消管理员验证（弹窗阶段）：显示 **已取消 · 未更改**，不写规则、不改状态。
 - 失败：显示红色 **合盖设置失败**，详情里有原因和当前状态；6 秒后回到实际状态。
-- 自动恢复失败 / 读取盖子状态失败：按钮变红显示 **自动恢复失败 · 点此关闭** 或 **读取盖子状态失败**；点击可立即把 `SleepDisabled` 设回 0。
+- 熄屏/自动恢复/读取盖子失败：按钮变红显示 **合盖运行异常 · 点此关闭** 或 **读取盖子状态失败**，title 里有原因；点击可立即把 `SleepDisabled` 设回 0。
 - 按钮打开时会读 `status`，之后每 5 秒 + 窗口重新获得焦点/可见性变化时再读；每次 `status` 都会用 `pmset -g` 对照真实 `SleepDisabled`：若状态文件是 idle 但系统已经 `SleepDisabled=1`，按 armed 接管并重新开始盯盖子；若 armed/closed 但系统已被外部设回 0，则回 idle（`lastResetReason: external`）。
 - 一发状态保存在 `$DSH_HOME/lid-awake/state.json`（本机 `/Users/hongyang/.dsh/lid-awake/state.json`）。Host 重载后会继续盯状态；如果保存的是“盖子已合上”而现在已经开着，会立刻自动恢复。
 
@@ -44,7 +44,7 @@ idle --点按钮--> armed ---检测到合盖--> closed ---检测到开盖--> idl
 - **合盖期间 DSH 必须继续运行**（Host 的 watcher 在跑）。如果 DSH 在 armed/closed 时退出，`SleepDisabled` 可能仍然是 1；下次启动插件会继续恢复 / 盯着，急用时手动执行 `sudo pmset -a disablesleep 0`。
 - **退出 DSH / 卸载插件不会自动复位 SleepDisabled**。卸载前请确认按钮已回到 **合盖继续运行**，或手动执行上面的恢复命令。
 - 开启期间系统不会因闲置或合盖而睡眠：**会耗电、可能发热**。别把合着的电脑放进不通风的包里。
-- 它只改 SleepDisabled；不阻止手动「睡眠」、低电量强制睡眠或系统关机，也不改屏幕亮度。
+- 它只改 SleepDisabled + 内置屏背光；不阻止手动「睡眠」、低电量强制睡眠或系统关机。外接显示器背光不处理。
 - 多个会话里的按钮各自轮询；Host 只有一份状态机。
 - 手动恢复 / 查询：
 
@@ -89,8 +89,9 @@ node --test test/*.test.mjs
 
 ```
 index.js              Host：connection.fetch 注册 status/set 路由 + 串行队列
-lib/power.js          pmset -g / ioreg 解析、窄 sudoers 规则、管理员验证、sudo 设值、displaysleepnow
-lib/oneshot.js        idle→armed→closed→idle 状态机、750ms 盖子 watcher、持久化
+lib/power.js          pmset -g / ioreg 解析、窄 sudoers 规则、管理员验证、sudo 设值、亮度读写
+lib/oneshot.js        idle→armed→closed→idle 状态机、750ms 盖子 watcher、持久化(savedBrightness)
+lib/brightness.py     DisplayServices 读写内置屏背光（熄屏但不锁屏）
 client.js             Client：conversation.composer.dock 的单次开关
 locale/{zh,en}.json   Plugin Manager 的标题 / 描述
 icon.svg              原创图标（笔电 + 闪电）

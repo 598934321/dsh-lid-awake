@@ -45,27 +45,30 @@ node --test test/*.test.mjs
 - 点击时（200ms 后）AX 树：`AXCheckBox disabled … help="请完成 macOS 的管理员验证，或等待设置完成。"`；`ps` 捕获到 `/usr/bin/osascript -e do shell script "set -e; TEMP=$(…mktemp …) … visudo … install … sudoers.d/dsh-lid-awake" with prompt "DSH 需要一次管理员授权…"` 与 `SecurityAgent`。此时 `SleepDisabled: 0`、`/etc/sudoers.d` 为空（尚未批准）。原始捕获：[evidence/admin-install-prompt-attempt.txt](evidence/admin-install-prompt-attempt.txt)。
 - 没有填管理员密码；对 osascript 发 TERM 取消该验证。客户端收到错误后显示红色 **合盖设置失败**（含“无法安装管理员规则…当前仍是关闭状态”），截图 [evidence/install-error-dock.webp](evidence/install-error-dock.webp)；约 6 秒后自动回到 **合盖继续运行**。期间 `SleepDisabled` 始终为 0，`/etc/sudoers.d` 仍为空；`~/.dsh/lid-awake/state.json` 为 `phase:"idle"`、`lastError: 无法安装管理员规则…`。
 
-## 4. 真实使用反馈（2026-12-15 15:20）与剩余项
+## 4. 真实使用反馈与完整闭环（2026-12-15 15:20 / 15:43）
 
-用户已经实际完成一次完整的单次流程：
-- `~/.dsh/lid-awake/state.json`：`armedAt=1797319206708`（15:20:06）、`lastResetAt=1797319215871`（15:20:15）、`lastResetReason="lid-opened"`、`lastError=null`，现在 `phase:"idle"`。证据 [evidence/user-lid-cycle-2026-12-15.txt](evidence/user-lid-cycle-2026-12-15.txt)。
-- `/etc/sudoers.d/dsh-lid-awake` 已存在（root:wheel, 15:20:06），`pmset -g` 的 `SleepDisabled` 回到 0。说明成功授权 → armed → 合盖后保持运行 → 开盖自动还原这一整条单次链路已经实际发生。
-- 用户反馈：**"合盖之后屏幕没有暗掉"**。这确认了 `SleepDisabled=1` 时 macOS 不再因为合盖自动熄屏（第三方 guides 也说明了这一点）——是本轮要修的缺口。
-
-本轮修复（见 §6）后仍未验证：
-- 用户还没在加入 `pmset displaysleepnow` 的版本后重新合盖确认屏幕确实会熄灭；单元测试只验证了 closed 转换会调用一次该命令。
-- 没有直接记录到 armed/closed 时的 UI 截图；状态文件可证状态流；没有 DSH 重启后 resume 的真实测试。
-- 已观察到取消管理员验证时的错误 UI；管理员取消 code 的 UI 只是单测覆盖。
+- 15:20 用户第一次成功完成完整单次流程：state.json `armedAt=1797319206708` → `lastResetAt=1797319215871`，`lastResetReason="lid-opened"`，sudoers 已安装；见 [evidence/user-lid-cycle-2026-12-15.txt](evidence/user-lid-cycle-2026-12-15.txt)。
+- 15:43 再次使用：`armedAt=1797320614036`（15:43:34）→ `lastResetAt=1797322043161`（16:07:23），`lastResetReason="lid-opened"`，手动 `pmset -g` 的 SleepDisabled 回到 0。
+- `pmset -g log`：15:43:36 `Display is turned off`，16:07:22 `Display is turned on`。**没有 Sleep/Wake 事件**；`Total Sleep/Wakes since boot` 仍为 30，`sysctl kern.waketime` 仍停在 12-14 17:13:43。
+- 但是 DSH session log 在 15:44:06 记录到 CUA `SESSION_LOCKED: macOS is locked`；15:44:21 的 assistant 消息说“继续排查时 macOS 锁屏了，CUA 停了”。之后直到 16:07 用户开盖前没有 UI 工具调用。
+- 结论：**系统没有休眠**；是 `pmset displaysleepnow` 的 display sleep 使 macOS 锁屏（`CGSSessionScreenIsLocked=true`），CUA 因此停止 UI 操作。诊断原文件：[evidence/2026-12-15-session-lock-diagnosis.txt](evidence/2026-12-15-session-lock-diagnosis.txt)。
 
 ## 5. 复评后修正（2026-12-15 15:12 CST）
 
-- 轮询 / 自动恢复失败：状态机的 `lastError` 现在会被 client 读取；在 armed/closed 时显示红色 **自动恢复失败 · 点此关闭** / **读取盖子状态失败**，点击会执行取消（sleepDisabled 0）。
-- `status()` 现在每次都用 `pmset -g` 对账（不只看 state.json）：idle 但系统 SleepDisabled=1 会按 armed 接管并启动 watcher；armed/closed 但系统已是 0 会回 idle（lastResetReason=external）。`resume()` 先经过同一 status()。
-- 成功取消已开启的 shot 的文案改为 **已取消 · 已恢复睡眠**（“已取消 · 未更改”现在只用于管理员弹窗被取消）。
-- 测试数从 29 → 31（新增 status 对账两项）。
-## 6. 合盖熄屏修复（2026-12-15 15:24 CST）
+- 轮询 / 自动恢复失败：状态机的 `lastError` 现在会被 client 读取；在 armed/closed 时显示红色 **合盖运行异常 · 点此关闭** / **读取盖子状态失败**，点击会执行取消（sleepDisabled 0）。
+- `status()` 每次都用 `pmset -g` 对账：idle 但 SleepDisabled=1 按 armed 接管；armed/closed 但实际 0 回 idle（`lastResetReason=external`）。
+- 成功取消 shot 的文案改为 **已取消 · 已恢复睡眠**（“已取消 · 未更改”只用于管理员弹窗被取消）。
 
-- 根因：`pmset -a disablesleep 1` 只阻止系统睡眠，macOS 在合盖时不再自动把显示器关掉。
-- 修复：`lib/power.js` 增 `sleepDisplay()`（`/usr/bin/pmset displaysleepnow`，无需 root）；`lib/oneshot.js` 在 armed→closed（以及 closed 且仍合盖时重试）调用一次，并记录 `displayOffRequested`，开盖后复位；每次新 shot 也复位。
-- 测试：新增 1 项 `sleepDisplay invokes pmset displaysleepnow without sudo`，并在主流程测试断言闭盖刚触发时只调用一次、closed 期间不重复；**32 pass / 0 fail**（[evidence/test-output.txt](evidence/test-output.txt) 已更新）。
-- 另做了 `displaysleepnow` 冒烟测试（15:24）：`sysadminctl -screenLock status` 为 screenLock is off；运行 `pmset displaysleepnow` exit=0，屏幕熄掉后 `caffeinate -u -t 1` 唤醒成功，DSH 窗口/按钮仍可读；见 [evidence/display-sleep-smoke.txt](evidence/display-sleep-smoke.txt)。这只证明命令无需 root 且可唤醒；**修复后的合盖熄屏还需用户再次合盖确认**。
+## 6. 第一次熄屏尝试（15:24，已被 §7 取代）
+
+- 曾把 `pmset displaysleepnow` 加到 closed 转换；它确实让屏幕在 15:43:36 熄灭（`Display is turned off`），但 macOS 随后锁屏，造成 §4 的 `SESSION_LOCKED`。因此不再使用 `displaysleepnow`。
+- 当时的 `displaysleepnow` 冒烟测试见 [evidence/display-sleep-smoke.txt](evidence/display-sleep-smoke.txt)（能无 root 熄屏和唤醒，但没检查锁屏状态；现已由 §7 的方案替代）。
+
+## 7. 熄屏但不锁屏修复（16:20 CST）
+
+- 改为 **只调背光**：`lib/brightness.py` 用 ctypes 加载 CoreGraphics + private DisplayServices，`CGMainDisplayID()` + `DisplayServicesGetBrightness`/`SetBrightness`；不进入 display sleep，所以是黑屏但 session 仍 unlocked。
+- `lib/power.js` 的 `sleepDisplay()` 换成 `readBrightness()` / `setBrightness(value)`（`/usr/bin/python3 lib/brightness.py get|set`）。
+- `lib/oneshot.js`：armed→closed 时读并持久化 `savedBrightness`（state.json）、再把亮度设为 0；开盖自动恢复 `SleepDisabled=0` 后把亮度设回原值；cancel 也恢复。
+- 真实测试（[evidence/brightness-lock-test.txt](evidence/brightness-lock-test.txt)）：亮度 0.483815→0.0（回读 0.0）→0.483815；保持 0 的 500ms 后 `cua.getCapabilities().sessionLocked === false`，`dshWin.getAccessibilityTree()` 仍成功。
+- 单测：`readBrightness/setBrightness use the DisplayServices helper instead of display sleep`；单次状态机测试断言关闭时 `setBrightness(0)` 只一次、保存原亮度、开盖恢复。**tests 32 / pass 32 / fail 0**，见 [evidence/test-output.txt](evidence/test-output.txt)。
+- 仍需用户再次合盖确认：真实合盖的“亮度 0 且不锁屏、CUA 继续工作”路径还没有在闭盖状态跑过；单测和亮度 API 测试只覆盖了机制。

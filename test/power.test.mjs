@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  IOREG, INSTALL_PROMPT, OSASCRIPT, PMSET, SUDO, SUDOERS_COMMANDS, SUDOERS_PATH,
+  IOREG, INSTALL_PROMPT, OSASCRIPT, PMSET, PYTHON, SUDO, SUDOERS_COMMANDS, SUDOERS_PATH,
   buildSudoersInstallAppleScript, buildSudoersInstallScript, createSystemPower,
   isAdminCancelled, isSudoSetupRequired, parseClamshellClosed, parseSleepDisabled,
   quoteAppleScript, shellSingleQuote, sudoersRule,
@@ -92,12 +92,24 @@ test('createSystemPower reads SleepDisabled and lid state through the exact comm
   ])
 })
 
-test('sleepDisplay invokes pmset displaysleepnow without sudo', async () => {
+test('readBrightness/setBrightness use the DisplayServices helper instead of display sleep', async () => {
   const calls = []
-  const run = async (file, args) => { calls.push([file, args]); return { stdout: '', stderr: '' } }
+  const run = async (file, args) => {
+    calls.push([file, args])
+    return { stdout: '0.483815134\n', stderr: '' }
+  }
   const power = createSystemPower({ platform: 'darwin', run, username: 'hongyang' })
-  await power.sleepDisplay()
-  assert.deepEqual(calls, [[PMSET, ['displaysleepnow']]])
+  assert.equal(await power.readBrightness(), 0.483815134)
+  await power.setBrightness(0)
+  await power.setBrightness(0.48)
+  assert.equal(calls.length, 3)
+  for (const [file, args] of calls) {
+    assert.equal(file, PYTHON)
+    assert.ok(args[0].endsWith('/lib/brightness.py'))
+  }
+  assert.deepEqual(calls[0][1].slice(1), ['get'])
+  assert.deepEqual(calls[1][1].slice(1), ['set', '0'])
+  assert.deepEqual(calls[2][1].slice(1), ['set', '0.48'])
 })
 
 test('setSleepDisabledWithSudo uses sudo -n + exact pmset args and verifies the state', async () => {

@@ -1,0 +1,20 @@
+2026-12-15 16:20 CST — actual user cycle and lock diagnosis
+
+state.json after the cycle:
+{"phase":"idle","armedAt":1797320614036,"lastResetAt":1797322043161,"lastResetReason":"lid-opened","lastError":null}
+armedAt local: 2026-12-15 15:43:34 CST
+lastResetAt local: 2026-12-15 16:07:23 CST
+
+pmset -g log (non-assertion events around the cycle):
+  2026-12-15 15:43:36 +0800 Notification  Display is turned off
+  2026-12-15 16:07:22 +0800 Notification  Display is turned on
+  (no Sleep or Wake transition was logged)
+  Sleep/Wakes since boot: 30  (unchanged; latest Sleep event in log is 2026-12-14 17:03)
+sysctl -n kern.waketime: Mon Dec 14 17:13:43 2026 (no system wake on Dec 15)
+
+DSH session log (session-9f087b06...): while lid closed, work continued 15:43:38 → 15:44:21:
+  15:44:06  cua screenshot -> ToolCallError SESSION_LOCKED: macOS is locked; unlock it and read fresh state before resuming
+  15:44:21  assistant: "继续排查时 macOS 锁屏了，CUA 停了。"
+  16:07:44  user: 继续；assistant: 收到，继续。
+
+Conclusion: system sleep did NOT happen. display sleep (pmset displaysleepnow) locked the macOS session, so CUA calls got SESSION_LOCKED and the task stopped.
