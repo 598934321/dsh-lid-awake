@@ -27,9 +27,11 @@ node --check index.js && node --check client.js && node --check lib/power.js && 
 node --test test/*.test.mjs
 ```
 
-原始输出：[evidence/test-output.txt](evidence/test-output.txt)。`node --check` exit=0；`node --test`：**tests 29 / pass 29 / fail 0**，exit=0。
+原始输出：[evidence/test-output.txt](evidence/test-output.txt)。`node --check` exit=0；`node --test`：**tests 31 / pass 31 / fail 0**，exit=0。
 
 覆盖（全部注入假的 power/run，不会真的调用 pmset / ioreg，也不会弹窗）：
+
+- status 对账：idle + SleepDisabled=1 → 自动转为 armed 并启动 watcher；armed/closed + SleepDisabled=0 → 回 idle（`lastResetReason=external`）。
 
 - 单次状态机：首次 arm 走 sudo → 需要密码 → 安装管理员规则 → sudo set → `armed`；lid closed → `closed`；lid reopen → `setSleep(false)` → `idle`（`lastResetReason=lid-opened`）；cancel；恢复失败留 `closed` 并下一 tick 重试；已安装规则后不再弹管理员；`resume()` 在“保存 closed、现在 lid 开”时立即恢复，在 SleepDisabled 已为 false 时丢弃陈旧状态；dispose 清 watcher。
 - 解析 `pmset -g` SleepDisabled 与 `AppleClamshellState`；窄 sudoers 规则文本与安全安装脚本；sudo -n/pmset 参数精确；静默不改状态 → `not-applied`；取消/安装失败错误分类。
@@ -50,3 +52,9 @@ node --test test/*.test.mjs
 - 没有验证 sudoers 规则安装通过的 `sudo -n` 路径（只编译 AppleScript、生成脚本、单测脚本内容）。
 - 没有测试 DSH 重启后 `resume()` 的真实文件恢复（用临时 state file 测过 resume 逻辑）。
 - 没有测试完成授权后、在合盖状态下 DSH 真能继续跑；这依赖 `SleepDisabled=1` 的 macOS 语义。
+## 5. 复评后修正（2026-12-15 15:12 CST）
+
+- 轮询 / 自动恢复失败：状态机的 `lastError` 现在会被 client 读取；在 armed/closed 时显示红色 **自动恢复失败 · 点此关闭** / **读取盖子状态失败**，点击会执行取消（sleepDisabled 0）。
+- `status()` 现在每次都用 `pmset -g` 对账（不只看 state.json）：idle 但系统 SleepDisabled=1 会按 armed 接管并启动 watcher；armed/closed 但系统已是 0 会回 idle（lastResetReason=external）。`resume()` 先经过同一 status()。
+- 成功取消已开启的 shot 的文案改为 **已取消 · 已恢复睡眠**（“已取消 · 未更改”现在只用于管理员弹窗被取消）。
+- 测试数从 29 → 31（新增 status 对账两项）。

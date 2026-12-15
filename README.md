@@ -22,10 +22,11 @@
 
 其他状态 / 操作：
 
-- 还没合盖就改主意：再点一下 **已开启 · 请合盖** → **正在取消…** → 回到 **合盖继续运行**（同时把 `SleepDisabled` 设回 0）。
-- 取消管理员验证：显示 **已取消 · 未更改**，不写规则、不改状态。
+- 还没合盖就改主意：再点一下 **已开启 · 请合盖** → **正在取消…** → 短暂显示 **已取消 · 已恢复睡眠** → 回到 **合盖继续运行**（同时把 `SleepDisabled` 设回 0）。
+- 取消管理员验证（弹窗阶段）：显示 **已取消 · 未更改**，不写规则、不改状态。
 - 失败：显示红色 **合盖设置失败**，详情里有原因和当前状态；6 秒后回到实际状态。
-- 按钮打开时会读 `status`，之后每 5 秒 + 窗口重新获得焦点/可见性变化时再读；状态以 Host 的一发状态机为准。
+- 自动恢复失败 / 读取盖子状态失败：按钮变红显示 **自动恢复失败 · 点此关闭** 或 **读取盖子状态失败**；点击可立即把 `SleepDisabled` 设回 0。
+- 按钮打开时会读 `status`，之后每 5 秒 + 窗口重新获得焦点/可见性变化时再读；每次 `status` 都会用 `pmset -g` 对照真实 `SleepDisabled`：若状态文件是 idle 但系统已经 `SleepDisabled=1`，按 armed 接管并重新开始盯盖子；若 armed/closed 但系统已被外部设回 0，则回 idle（`lastResetReason: external`）。
 - 一发状态保存在 `$DSH_HOME/lid-awake/state.json`（本机 `/Users/hongyang/.dsh/lid-awake/state.json`）。Host 重载后会继续盯状态；如果保存的是“盖子已合上”而现在已经开着，会立刻自动恢复。
 
 ## 状态机
@@ -68,7 +69,7 @@ target: /Users/hongyang/dev/dsh-lid-awake
 
 没有配置项。Host 注册两个同源、需要登录凭据的 POST 路由：
 
-- `/api/dsh-lid-awake/status` → `{ok:true,value:{supported,phase,armedAt,lastResetAt,lastResetReason,lastError}}`。`phase` 是 `idle | armed | closed`。
+- `/api/dsh-lid-awake/status` → `{ok:true,value:{supported,phase,armedAt,lastResetAt,lastResetReason,lastError,sleepDisabled}}`。`phase` 是 `idle | armed | closed`；`sleepDisabled` 是刚读到的 `pmset -g` 真实值。
 - `/api/dsh-lid-awake/set`，body `{armed:boolean}`：`true` = 开始一次（必要时弹首次管理员验证）；`false` = 取消本次。
 
 watcher 只在 `armed` / `closed` 时运行，回到 `idle` 或被卸载时清理停止；`set` 请求串行执行。

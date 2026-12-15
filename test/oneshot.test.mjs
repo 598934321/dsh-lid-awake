@@ -186,3 +186,33 @@ test('non-macOS arm is rejected as unsupported', async () => {
     await assert.rejects(() => svc.arm(), (error) => error.code === 'unsupported')
   } finally { cleanup() }
 })
+test('status reconciles an orphan SleepDisabled=1 while idle into armed and starts watching', async () => {
+  const { file, cleanup } = tempStateFile()
+  const power = fakePower({ ruleInstalled: true, sleepDisabled: true, lidClosed: false })
+  const watchers = []
+  try {
+    const svc = makeService(power, file, watchers)
+    const out = await svc.status()
+    assert.equal(out.phase, 'armed')
+    assert.equal(out.sleepDisabled, true)
+    assert.equal(watchers.length, 1)
+    await svc.tick()
+    assert.equal(svc.snapshot().phase, 'armed')
+  } finally { cleanup() }
+})
+
+test('status reconciles an armed shot when SleepDisabled was cleared externally', async () => {
+  const { file, cleanup } = tempStateFile()
+  const power = fakePower({ ruleInstalled: true })
+  const watchers = []
+  try {
+    const svc = makeService(power, file, watchers)
+    await svc.arm()
+    assert.equal(svc.snapshot().phase, 'armed')
+    power.setSleepSilently(false)
+    const out = await svc.status()
+    assert.equal(out.phase, 'idle')
+    assert.equal(out.lastResetReason, 'external')
+    assert.equal(watchers[0].cleared, true)
+  } finally { cleanup() }
+})

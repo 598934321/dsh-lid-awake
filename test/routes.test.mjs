@@ -17,7 +17,9 @@ function fakeService(overrides = {}) {
     async arm() { calls.push('arm'); return { ...base.snapshot(), phase: 'armed', armedAt: 10 } },
     async cancel() { calls.push('cancel'); return { ...base.snapshot(), lastResetAt: 20, lastResetReason: 'cancelled' } },
   }
-  return Object.assign(base, overrides, { calls })
+  const service = Object.assign(base, overrides, { calls })
+  if (typeof overrides.status !== 'function') service.status = async () => service.snapshot()
+  return service
 }
 
 test('status returns the one-shot snapshot from the service', async () => {

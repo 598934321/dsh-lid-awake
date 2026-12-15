@@ -62,7 +62,11 @@ export function createRouteHandlers(service) {
   /** @param {Request} request */
   async function handleStatus(request) {
     await readJson(request)
-    return json({ ok: true, value: service.snapshot() })
+    try {
+      return json({ ok: true, value: await service.status() })
+    } catch (error) {
+      return errorResponse(error)
+    }
   }
 
   /** @param {Request} request */
