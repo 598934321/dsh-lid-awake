@@ -92,6 +92,14 @@ test('createSystemPower reads SleepDisabled and lid state through the exact comm
   ])
 })
 
+test('sleepDisplay invokes pmset displaysleepnow without sudo', async () => {
+  const calls = []
+  const run = async (file, args) => { calls.push([file, args]); return { stdout: '', stderr: '' } }
+  const power = createSystemPower({ platform: 'darwin', run, username: 'hongyang' })
+  await power.sleepDisplay()
+  assert.deepEqual(calls, [[PMSET, ['displaysleepnow']]])
+})
+
 test('setSleepDisabledWithSudo uses sudo -n + exact pmset args and verifies the state', async () => {
   let sleep = false
   const calls = []

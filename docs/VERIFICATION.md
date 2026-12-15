@@ -27,7 +27,7 @@ node --check index.js && node --check client.js && node --check lib/power.js && 
 node --test test/*.test.mjs
 ```
 
-原始输出：[evidence/test-output.txt](evidence/test-output.txt)。`node --check` exit=0；`node --test`：**tests 31 / pass 31 / fail 0**，exit=0。
+原始输出：[evidence/test-output.txt](evidence/test-output.txt)。`node --check` exit=0；`node --test`：**tests 32 / pass 32 / fail 0**，exit=0。
 
 覆盖（全部注入假的 power/run，不会真的调用 pmset / ioreg，也不会弹窗）：
 
@@ -45,16 +45,27 @@ node --test test/*.test.mjs
 - 点击时（200ms 后）AX 树：`AXCheckBox disabled … help="请完成 macOS 的管理员验证，或等待设置完成。"`；`ps` 捕获到 `/usr/bin/osascript -e do shell script "set -e; TEMP=$(…mktemp …) … visudo … install … sudoers.d/dsh-lid-awake" with prompt "DSH 需要一次管理员授权…"` 与 `SecurityAgent`。此时 `SleepDisabled: 0`、`/etc/sudoers.d` 为空（尚未批准）。原始捕获：[evidence/admin-install-prompt-attempt.txt](evidence/admin-install-prompt-attempt.txt)。
 - 没有填管理员密码；对 osascript 发 TERM 取消该验证。客户端收到错误后显示红色 **合盖设置失败**（含“无法安装管理员规则…当前仍是关闭状态”），截图 [evidence/install-error-dock.webp](evidence/install-error-dock.webp)；约 6 秒后自动回到 **合盖继续运行**。期间 `SleepDisabled` 始终为 0，`/etc/sudoers.d` 仍为空；`~/.dsh/lid-awake/state.json` 为 `phase:"idle"`、`lastError: 无法安装管理员规则…`。
 
-## 4. 没有验证到的部分
+## 4. 真实使用反馈（2026-12-15 15:20）与剩余项
 
-- **没有完成一次成功的管理员授权**（需要你输入登录密码 / Touch ID；我不能代填）。因此没有实测：管理员规则写入成功、`SleepDisabled=1`、`armed/closed` 的真实 UI 状态、`sudo -n pmset` 成功返回。
-- **没有实际合上/打开盖子**，所以“下次开盖自动恢复”的真实硬件事件没有端到端实测；状态机基于 `AppleClamshellState` 的转换由 fake lid 的 8 个单测覆盖，真实的 `ioreg` 只验证了当前开盖的读取。
-- 没有验证 sudoers 规则安装通过的 `sudo -n` 路径（只编译 AppleScript、生成脚本、单测脚本内容）。
-- 没有测试 DSH 重启后 `resume()` 的真实文件恢复（用临时 state file 测过 resume 逻辑）。
-- 没有测试完成授权后、在合盖状态下 DSH 真能继续跑；这依赖 `SleepDisabled=1` 的 macOS 语义。
+用户已经实际完成一次完整的单次流程：
+- `~/.dsh/lid-awake/state.json`：`armedAt=1797319206708`（15:20:06）、`lastResetAt=1797319215871`（15:20:15）、`lastResetReason="lid-opened"`、`lastError=null`，现在 `phase:"idle"`。证据 [evidence/user-lid-cycle-2026-12-15.txt](evidence/user-lid-cycle-2026-12-15.txt)。
+- `/etc/sudoers.d/dsh-lid-awake` 已存在（root:wheel, 15:20:06），`pmset -g` 的 `SleepDisabled` 回到 0。说明成功授权 → armed → 合盖后保持运行 → 开盖自动还原这一整条单次链路已经实际发生。
+- 用户反馈：**"合盖之后屏幕没有暗掉"**。这确认了 `SleepDisabled=1` 时 macOS 不再因为合盖自动熄屏（第三方 guides 也说明了这一点）——是本轮要修的缺口。
+
+本轮修复（见 §6）后仍未验证：
+- 用户还没在加入 `pmset displaysleepnow` 的版本后重新合盖确认屏幕确实会熄灭；单元测试只验证了 closed 转换会调用一次该命令。
+- 没有直接记录到 armed/closed 时的 UI 截图；状态文件可证状态流；没有 DSH 重启后 resume 的真实测试。
+- 已观察到取消管理员验证时的错误 UI；管理员取消 code 的 UI 只是单测覆盖。
+
 ## 5. 复评后修正（2026-12-15 15:12 CST）
 
 - 轮询 / 自动恢复失败：状态机的 `lastError` 现在会被 client 读取；在 armed/closed 时显示红色 **自动恢复失败 · 点此关闭** / **读取盖子状态失败**，点击会执行取消（sleepDisabled 0）。
 - `status()` 现在每次都用 `pmset -g` 对账（不只看 state.json）：idle 但系统 SleepDisabled=1 会按 armed 接管并启动 watcher；armed/closed 但系统已是 0 会回 idle（lastResetReason=external）。`resume()` 先经过同一 status()。
 - 成功取消已开启的 shot 的文案改为 **已取消 · 已恢复睡眠**（“已取消 · 未更改”现在只用于管理员弹窗被取消）。
 - 测试数从 29 → 31（新增 status 对账两项）。
+## 6. 合盖熄屏修复（2026-12-15 15:24 CST）
+
+- 根因：`pmset -a disablesleep 1` 只阻止系统睡眠，macOS 在合盖时不再自动把显示器关掉。
+- 修复：`lib/power.js` 增 `sleepDisplay()`（`/usr/bin/pmset displaysleepnow`，无需 root）；`lib/oneshot.js` 在 armed→closed（以及 closed 且仍合盖时重试）调用一次，并记录 `displayOffRequested`，开盖后复位；每次新 shot 也复位。
+- 测试：新增 1 项 `sleepDisplay invokes pmset displaysleepnow without sudo`，并在主流程测试断言闭盖刚触发时只调用一次、closed 期间不重复；**32 pass / 0 fail**（[evidence/test-output.txt](evidence/test-output.txt) 已更新）。
+- 这个修复还没有被用户再次合盖验证；`pmset displaysleepnow` 也没有在验证环境里真的执行（避免把当前屏幕熄掉）。

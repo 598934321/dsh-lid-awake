@@ -12,12 +12,13 @@
 
   文件：`/etc/sudoers.d/dsh-lid-awake`。之后这次和下一次的启用 / 自动恢复都不再弹窗。
 - Host 每 750ms 读一次 `ioreg` 的 `AppleClamshellState`：看到 `关闭 → 打开` 的翻转，就用已安装的规则自动执行 `/usr/bin/pmset -a disablesleep 0`，并用 `pmset -g` 复核状态。
+- 只设 `SleepDisabled` 时，macOS 合盖后不会再自动熄屏；所以 Host 在检测到合盖时会调用 `pmset displaysleepnow`（不需要 root）把屏幕关掉。合着盖子时系统保持运行，屏幕是黑的。
 
 ## 怎么用
 
 1. 在 DSH 会话输入框下方的统计行里，点 **合盖继续运行**。
 2. 首次使用会弹出 macOS 管理员验证并按上面的说明安装规则；之后按钮显示 **已开启 · 请合盖**（`SleepDisabled=1`），可以直接合上盖子。下次再用不需要管理员验证。
-3. 合上盖子：屏幕熄灭，但系统不睡眠，DSH 任务继续运行。
+3. 合上盖子：Host 检测到后调用 `pmset displaysleepnow` → 屏幕熄灭，但系统不睡眠，DSH 任务继续运行。
 4. 下次打开盖子：Host 检测到 `AppleClamshellState` 从关闭回到打开，会**自动**把 `SleepDisabled` 还原为 0；界面短暂显示 **已恢复合盖睡眠**，然后回到 **合盖继续运行**。
 
 其他状态 / 操作：
@@ -88,7 +89,7 @@ node --test test/*.test.mjs
 
 ```
 index.js              Host：connection.fetch 注册 status/set 路由 + 串行队列
-lib/power.js          pmset -g / ioreg 解析、窄 sudoers 规则、管理员验证、sudo 设值
+lib/power.js          pmset -g / ioreg 解析、窄 sudoers 规则、管理员验证、sudo 设值、displaysleepnow
 lib/oneshot.js        idle→armed→closed→idle 状态机、750ms 盖子 watcher、持久化
 client.js             Client：conversation.composer.dock 的单次开关
 locale/{zh,en}.json   Plugin Manager 的标题 / 描述

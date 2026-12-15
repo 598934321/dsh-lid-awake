@@ -1,44 +1,45 @@
-2026-12-15 15:18:16 CST
+2026-12-15 15:23:40 CST
 $ node --check index.js && node --check client.js && node --check lib/power.js && node --check lib/oneshot.js
 exit=0
 $ node --test test/*.test.mjs
-✔ client registers the composer dock toggle and both locale dictionaries (7.38575ms)
-✔ manifest points at present runtime and locale resources (3.646708ms)
-✔ host entry exports the route helpers and apply (0.841125ms)
-✔ arm installs the rule on first use, then waits for lid close; reopen auto-restores (8.355042ms)
-✔ a second arm (rule already installed) does not ask for admin again (1.6665ms)
-✔ cancel before closing restores SleepDisabled=0 and marks the manual reason (1.596375ms)
-✔ a failed automatic restore leaves the shot closed and retries on the next tick (5.084084ms)
-✔ resume restores immediately when the saved phase is closed and the lid is now open (4.427417ms)
-✔ resume discards stale armed state when SleepDisabled is already false (1.836917ms)
-✔ dispose stops the watcher (1.12425ms)
-✔ non-macOS arm is rejected as unsupported (1.144375ms)
-✔ status reconciles an orphan SleepDisabled=1 while idle into armed and starts watching (2.2365ms)
-✔ status reconciles an armed shot when SleepDisabled was cleared externally (1.573917ms)
-✔ parseSleepDisabled reads the pmset SleepDisabled line (3.2245ms)
-✔ parseClamshellClosed reads AppleClamshellState Yes/No (0.424542ms)
-✔ quoting and the narrow sudoers rule stay exact (2.257042ms)
-✔ the sudoers install script validates with visudo before installing root-owned 0440 (0.271875ms)
-✔ the install AppleScript asks for admin privileges with a clear prompt (0.311875ms)
-✔ error classifiers recognize sudo setup needed and user cancellation (0.435166ms)
-✔ createSystemPower reads SleepDisabled and lid state through the exact commands (0.479959ms)
-✔ setSleepDisabledWithSudo uses sudo -n + exact pmset args and verifies the state (0.358333ms)
-✔ setSleepDisabledWithSudo rejects a silent no-op (3.785958ms)
-✔ installSudoersWithAdminPrompt runs osascript and maps cancellation (0.895959ms)
-✔ non-macOS reports supported:false and never shells out (0.202792ms)
-✔ status returns the one-shot snapshot from the service (12.963416ms)
-✔ set armed:true calls arm once and returns its snapshot (1.112125ms)
-✔ set armed:false calls cancel once and returns its snapshot (0.838791ms)
-✔ set route validates armed and maps a cancelled admin prompt to 409 (1.708542ms)
-✔ concurrent set requests are serialized (no two admin prompts at once) (10.420791ms)
-✔ registerRoutes registers both POST routes and its disposer removes both (0.532958ms)
-✔ apply injects connection and registers both routes; lifecycle disposes them (10.761625ms)
-ℹ tests 31
+✔ client registers the composer dock toggle and both locale dictionaries (5.801666ms)
+✔ manifest points at present runtime and locale resources (4.128833ms)
+✔ host entry exports the route helpers and apply (0.194792ms)
+✔ arm installs the rule on first use, then waits for lid close; reopen auto-restores (9.207583ms)
+✔ a second arm (rule already installed) does not ask for admin again (1.284084ms)
+✔ cancel before closing restores SleepDisabled=0 and marks the manual reason (1.3985ms)
+✔ a failed automatic restore leaves the shot closed and retries on the next tick (2.000708ms)
+✔ resume restores immediately when the saved phase is closed and the lid is now open (1.779917ms)
+✔ resume discards stale armed state when SleepDisabled is already false (1.216625ms)
+✔ dispose stops the watcher (1.396208ms)
+✔ non-macOS arm is rejected as unsupported (1.421042ms)
+✔ status reconciles an orphan SleepDisabled=1 while idle into armed and starts watching (1.410708ms)
+✔ status reconciles an armed shot when SleepDisabled was cleared externally (1.57075ms)
+✔ parseSleepDisabled reads the pmset SleepDisabled line (5.008667ms)
+✔ parseClamshellClosed reads AppleClamshellState Yes/No (0.366625ms)
+✔ quoting and the narrow sudoers rule stay exact (2.535125ms)
+✔ the sudoers install script validates with visudo before installing root-owned 0440 (0.3135ms)
+✔ the install AppleScript asks for admin privileges with a clear prompt (0.339292ms)
+✔ error classifiers recognize sudo setup needed and user cancellation (0.472833ms)
+✔ createSystemPower reads SleepDisabled and lid state through the exact commands (0.469833ms)
+✔ sleepDisplay invokes pmset displaysleepnow without sudo (0.232625ms)
+✔ setSleepDisabledWithSudo uses sudo -n + exact pmset args and verifies the state (0.3865ms)
+✔ setSleepDisabledWithSudo rejects a silent no-op (0.676875ms)
+✔ installSudoersWithAdminPrompt runs osascript and maps cancellation (0.751209ms)
+✔ non-macOS reports supported:false and never shells out (0.16275ms)
+✔ status returns the one-shot snapshot from the service (8.976125ms)
+✔ set armed:true calls arm once and returns its snapshot (1.010125ms)
+✔ set armed:false calls cancel once and returns its snapshot (0.807625ms)
+✔ set route validates armed and maps a cancelled admin prompt to 409 (1.641583ms)
+✔ concurrent set requests are serialized (no two admin prompts at once) (9.030458ms)
+✔ registerRoutes registers both POST routes and its disposer removes both (0.521125ms)
+✔ apply injects connection and registers both routes; lifecycle disposes them (10.220709ms)
+ℹ tests 32
 ℹ suites 0
-ℹ pass 31
+ℹ pass 32
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 486.432125
+ℹ duration_ms 368.8625
 exit=0

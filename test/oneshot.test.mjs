@@ -27,6 +27,7 @@ function fakePower(options = {}) {
     failNextRestore(next = true) { failRestore = next },
     async readSleepDisabled() { calls.push(['readSleepDisabled']); return sleepDisabled },
     async readLidClosed() { calls.push(['readLidClosed']); return lidClosed },
+    async sleepDisplay() { calls.push(['sleepDisplay']) },
     async setSleepDisabledWithSudo(armed) {
       calls.push(['setSleep', armed])
       if (!ruleInstalled) throw new Error('sudo: a password is required')
@@ -75,6 +76,9 @@ test('arm installs the rule on first use, then waits for lid close; reopen auto-
     await svc.tick()
     assert.equal(svc.snapshot().phase, 'closed')
     assert.equal(power.sleepDisabled, true)
+    assert.equal(power.calls.filter(([name]) => name === 'sleepDisplay').length, 1, 'closing the lid requests display sleep')
+    await svc.tick()
+    assert.equal(power.calls.filter(([name]) => name === 'sleepDisplay').length, 1, 'does not repeat while already off')
 
     power.setLid(false)
     await svc.tick()

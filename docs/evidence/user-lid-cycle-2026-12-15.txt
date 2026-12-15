@@ -1,0 +1,10 @@
+User lid-cycle evidence (from state.json after user report):
+2026-12-15 15:22:56 CST
+Dec 15 15:20:06 2026 /etc/sudoers.d/dsh-lid-awake
+{"phase":"idle","armedAt":1797319206708,"lastResetAt":1797319215871,"lastResetReason":"lid-opened","lastError":null}
+
+armed: 2026-12-15 15:20:06 CST
+reset: 2026-12-15 15:20:15 CST
+ SleepDisabled		0
+----
+-rw-r--r--@ 1 hongyang  staff  117 Dec 15 15:20 /Users/hongyang/.dsh/lid-awake/state.json
