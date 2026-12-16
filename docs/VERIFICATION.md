@@ -72,3 +72,18 @@ node --test test/*.test.mjs
 - 真实测试（[evidence/brightness-lock-test.txt](evidence/brightness-lock-test.txt)）：亮度 0.483815→0.0（回读 0.0）→0.483815；保持 0 的 500ms 后 `cua.getCapabilities().sessionLocked === false`，`dshWin.getAccessibilityTree()` 仍成功。
 - 单测：`readBrightness/setBrightness use the DisplayServices helper instead of display sleep`；单次状态机测试断言关闭时 `setBrightness(0)` 只一次、保存原亮度、开盖恢复。**tests 32 / pass 32 / fail 0**，见 [evidence/test-output.txt](evidence/test-output.txt)。
 - 仍需用户再次合盖确认：真实合盖的“亮度 0 且不锁屏、CUA 继续工作”路径还没有在闭盖状态跑过；单测和亮度 API 测试只覆盖了机制。
+
+## 8. 窄对话框 dock 防重叠（2026-12-17 00:13 CST）
+
+- 复现：窗口 1728×1084 拖窄到 1040×1084（右侧栏开着），AX 树里按钮 bounds `[473,1091,108,22]`、上下文 `[527,1091,62,22]` → 按钮文字与上下文重叠 54pt。截图 [evidence/dock-layout-2026-12-17/before-overlap.webp](evidence/dock-layout-2026-12-17/before-overlap.webp)（裁切 1324×260）。
+- 原因：外层 span 有 min-width:0 可收缩，但内层 button 是 auto 最小宽度 + nowrap 文字，不会缩；外层被 flex 压到 ~42pt 后 button 仍然 108pt 溢出，盖住后面的上下文百分比。
+- 修复（`client.js`）：
+  1. 可收缩文字：外层 `flex: 0 1 auto`；button `minWidth:0 / maxWidth:100% / overflow:hidden`；label span `minWidth:0 / overflow:hidden / textOverflow:ellipsis / whiteSpace:nowrap`。中等宽度时与内置“缓存命中”一致，显示 **合盖继续...**。
+  2. 更窄：测量 `[data-composer-dock]` 的父列（composer 列，非 shrink-to-fit 的 dock 本身）内容宽度，减去其它项宽度与 gap；`available < 96` 进入 compact 模式——只显示 14px 电脑图标、`padding: 1px 4px`、无内部 gap、`flex: 0 0 auto` 防止图标再被压扁；`aria-label` 仍固定为“合盖继续运行”，title/help 仍是完整说明。用 ResizeObserver 观察 composer 列和 dock 各项，窗口变宽/变窄、侧栏开合或旁边统计位数变化都会重新计算。
+- 实测（AX bounds；完整值见 [evidence/dock-layout-2026-12-17/metrics.txt](evidence/dock-layout-2026-12-17/metrics.txt)）：
+  - 1066×1084：按钮 22×16（图标），context 在 527 开始，与按钮末尾 515 有 12pt gap，无重叠；[after-1066-icon-only.webp](evidence/dock-layout-2026-12-17/after-1066-icon-only.webp)。
+  - 1513×1084：按钮 104×22，文字显示“合盖继续...”，context 811 开始，gap 12pt；[after-1513-ellipsis.webp](evidence/dock-layout-2026-12-17/after-1513-ellipsis.webp)。
+  - 拉回 1728×1084（原尺寸）：按钮恢复 108×22 完整“合盖继续运行”，context 929 开始，gap 12pt；[after-1728-full.webp](evidence/dock-layout-2026-12-17/after-1728-full.webp)。
+  - 最初 1040 时的 before-overlap 与 after 使用同一窗口宽度系列证据；真实窗口最后已用 AXZoomWindow 恢复 1728×1084。
+- 测试：`node --test test/*.test.mjs` → **tests 33 / pass 33 / fail 0**（新增一条 client layout regression 静态断言）；`node --check client.js` exit=0；[evidence/test-output.txt](evidence/test-output.txt) 已重写。
+- 未验证：目前只测了浅色主题；深色主题下按钮/上下文布局几何相同但未重新截图；键盘焦点/真实 hover tooltip 未做点按验证（title attribute 与 aria-label 已从 AX 树确认存在）。

@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
 test('client registers the composer dock toggle and both locale dictionaries', async () => {
   let loaded
@@ -55,4 +56,15 @@ test('client registers the composer dock toggle and both locale dictionaries', a
   assert.ok(JSON.stringify(rendered).includes('aria-busy') === false)
 
   delete globalThis.window
+})
+
+test('layout regression: shrinkable ellipsis label and icon-only fallback', () => {
+  const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  assert.ok(src.includes("textOverflow: 'ellipsis'"))
+  assert.ok(src.includes("minWidth: 0"))
+  assert.ok(src.includes("const dock = el.closest('[data-composer-dock]')"))
+  assert.ok(src.includes('const frame = dock.parentElement'))
+  assert.ok(src.includes('available < 96'))
+  assert.ok(src.includes("!compact && h('span'"))
+  assert.ok(src.includes("'aria-label': t('action')"))
 })

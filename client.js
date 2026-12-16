@@ -112,6 +112,17 @@ window.__ModuleLoader__.load({
       position: 'absolute', width: '1px', height: '1px', margin: '-1px', padding: 0,
       border: 0, overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap',
     }
+    const useLayoutEffect = React.useLayoutEffect ?? React.useEffect
+
+    /** Flat list of the dock's real flex items (skipping display:contents wrappers). */
+    function collectFlexItems(node, out = []) {
+      for (const child of node.children) {
+        const cs = window.getComputedStyle(child)
+        if (cs.display === 'contents') collectFlexItems(child, out)
+        else if (cs.display !== 'none' && cs.position !== 'absolute') out.push(child)
+      }
+      return out
+    }
 
     function LidAwakeButton({ t }) {
       const [phase, setPhase] = React.useState(null)
@@ -121,9 +132,11 @@ window.__ModuleLoader__.load({
       const [hovered, setHovered] = React.useState(false)
       const [notice, setNotice] = React.useState(null)
       const [hostError, setHostError] = React.useState(null)
+      const [compact, setCompact] = React.useState(false)
       const mounted = React.useRef(true)
       const mutating = React.useRef(false)
       const previousPhase = React.useRef(null)
+      const rootRef = React.useRef(null)
 
       React.useEffect(() => {
         mounted.current = true
@@ -258,15 +271,52 @@ window.__ModuleLoader__.load({
           ? 'var(--dsw-alias-state-success-primary)'
           : hovered ? 'var(--dsw-alias-label-secondary)' : 'var(--dsw-alias-label-tertiary)'
 
+      // The composer dock is one flex row. When the conversation column is
+      // narrow (sidebars open), the label must not push into the context
+      // meter/quota: below ~96px of room use the icon-only button, while the
+      // wider states ellipsize like the built-in stats pills.
+      useLayoutEffect(() => {
+        const el = rootRef.current
+        if (!el || typeof ResizeObserver === 'undefined') return undefined
+        const dock = el.closest('[data-composer-dock]')
+        if (!dock) return undefined
+        // .dock itself is shrink-to-fit (centered in the composer column), so
+        // its width follows the label — measure the full-width column instead.
+        const frame = dock.parentElement
+        if (!frame) return undefined
+        const measure = () => {
+          const gap = parseFloat(window.getComputedStyle(dock).columnGap) || 0
+          const frameStyle = window.getComputedStyle(frame)
+          const width = frame.clientWidth - (parseFloat(frameStyle.paddingLeft) || 0) - (parseFloat(frameStyle.paddingRight) || 0)
+          const items = collectFlexItems(dock).filter((item) => item.getBoundingClientRect().width > 0)
+          const others = items.filter((item) => item !== el && !item.contains(el) && !el.contains(item))
+          const used = others.reduce((sum, item) => sum + item.getBoundingClientRect().width, 0)
+          const available = width - used - gap * Math.max(0, items.length - 1)
+          setCompact(available < 96)
+        }
+        measure()
+        const observer = new ResizeObserver(measure)
+        observer.observe(frame)
+        observer.observe(dock)
+        for (const item of collectFlexItems(dock)) observer.observe(item)
+        window.addEventListener('resize', measure)
+        return () => {
+          observer.disconnect()
+          window.removeEventListener('resize', measure)
+        }
+      }, [label])
+
       return h(
         'span',
         {
+          ref: rootRef,
           style: {
             display: 'inline-flex',
             alignItems: 'center',
             gap: '6px',
             minWidth: 0,
             maxWidth: '100%',
+            flex: compact ? '0 0 auto' : '0 1 auto',
             fontSize: 'calc(var(--dsh-content-font-size-secondary, 13px) - 1px)',
             lineHeight: 'calc(20px + var(--dsh-content-font-delta-secondary, 0px))',
           },
@@ -287,9 +337,12 @@ window.__ModuleLoader__.load({
             style: {
               display: 'inline-flex',
               alignItems: 'center',
-              gap: '6px',
+              gap: compact ? 0 : '6px',
               boxSizing: 'border-box',
-              padding: '1px 8px',
+              minWidth: 0,
+              maxWidth: '100%',
+              overflow: 'hidden',
+              padding: compact ? '1px 4px' : '1px 8px',
               border: 'none',
               borderRadius: 'var(--dsw-radius-sm)',
               background: hovered ? 'var(--dsw-alias-interactive-bg-hover)' : 'transparent',
@@ -302,7 +355,14 @@ window.__ModuleLoader__.load({
             },
           },
           h(LidIcon),
-          h('span', null, label),
+          !compact && h('span', {
+            style: {
+              minWidth: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            },
+          }, label),
         ),
         notice !== null &&
           h(

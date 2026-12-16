@@ -1,0 +1,43 @@
+dsh-lid-awake — composer.dock narrow-width regression evidence (2026-12-17 ~00:13 CST)
+Window starting state: 1728 x 1084, right sidebar open. Dock is one flex row, gap 12px.
+
+Geometry source: accessibility-tree bounds in macOS points, x/y/width/height:
+
+BEFORE (window 1040 x 1084):
+  activity  [297,1091, 78,22]
+  usage     [386,1091, 75,22]
+  our btn   [473,1091,108,22]  (label + icon, not shrunk)
+  context   [527,1091, 62,22]  -> overlaps our button from x=527 to x=581 (54 pt overlap)
+  quota     [601,1091, 56,22]
+  screenshot: before-overlap.webp
+
+AFTER — icon-only (window 1066 x 1084):
+  activity  [297,1091, 88,22]
+  usage     [397,1091, 84,22]
+  our btn   [493,1094, 22,16]  (icon only; aria-label unchanged)
+  context   [527,1091, 62,22]  -> 12 pt gap, no overlap
+  quota     [601,1091, 56,22]
+  screenshot: after-1066-icon-only.webp
+
+AFTER — ellipsis (window 1513 x 1084):
+  activity  [297,1091,192,22]
+  usage     [500,1091,184,22]
+  our btn   [695,1091,104,22]  (text shows 合盖继续...)
+  context   [811,1091, 62,22]  -> 12 pt gap, no overlap
+  quota     [885,1091, 56,22]
+  screenshot: after-1513-ellipsis.webp
+
+AFTER — restored wide (window 1728 x 1084, original size):
+  activity  [394,1091,200,22]
+  usage     [606,1091,191,22]
+  our btn   [809,1091,108,22]  (full 合盖继续运行)
+  context   [929,1091, 62,22]  -> 12 pt gap
+  quota     [1003,1091,56,22]
+  screenshot: after-1728-full.webp
+
+implemented:
+  * flex sibling shrink (min-width:0; label overflow hidden / text-overflow ellipsis)
+  * ResizeObserver on the full-width composer column (not the shrink-to-fit dock)
+    computes available = column content width - other item widths - gaps;
+    if <96px -> compact: hide label, icon only, padding 4px, no inner gap, flex 0 0 auto.
+  * aria-label stays 合盖继续运行; title/help stays the full explanation; window restored to 1728x1084.
