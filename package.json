@@ -1,11 +1,35 @@
 {
-  "name": "@local/dsh-lid-awake",
+  "name": "@hystudio/dsh-lid-awake",
   "version": "0.1.0",
-  "private": true,
+  "private": false,
   "description": "Keeps DSH running after the MacBook lid closes, with a composer toggle.",
   "type": "module",
+  "license": "MIT",
+  "author": "598934321",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/598934321/dsh-lid-awake.git"
+  },
+  "homepage": "https://github.com/598934321/dsh-lid-awake#readme",
+  "bugs": {
+    "url": "https://github.com/598934321/dsh-lid-awake/issues"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "macos",
+    "macbook",
+    "lid",
+    "sleep",
+    "keep-awake"
+  ],
   "engines": {
-    "dsh": "^0.3.0-rc.2"
+    "dsh": "^0.3.0-rc.2",
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "exports": {
     ".": "./index.js",
@@ -17,11 +41,11 @@
     "index.js",
     "client.js",
     "lib",
-    "test",
     "cordis.patch.yml",
     "locale",
     "icon.svg",
     "README.md",
+    "LICENSE",
     "docs"
   ],
   "scripts": {

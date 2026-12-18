@@ -57,16 +57,18 @@ pmset -g | grep SleepDisabled   # 应为 0
 
 ## 安装
 
-本目录已通过 `plugin_manager` 的 `install_bundle` 以本地链接方式装进当前 `desktop` profile。
+DSH Desktop → **Plugins → Add plugin**，粘贴：
 
-手动安装：在 DSH 的 **插件** 页 **添加插件** 指向本目录，或用 `plugin_manager`：
-
-```
-action: install_bundle
-target: /Users/hongyang/dev/dsh-lid-awake
+```text
+@hystudio/dsh-lid-awake@0.1.0
 ```
 
-卸载：在插件页禁用并移除该 bundle。按钮和 `/api/dsh-lid-awake/*` 路由会一起卸掉；上面说过，请先把状态回到 idle（或手动 `sudo pmset -a disablesleep 0`）。
+安装后启用。首次点按钮会弹一次 macOS 管理员验证（见上面的说明）。
+
+**更新**：插件页打开本 bundle → **Versions** → **Update**。只有 registry 安装支持一键更新；
+GitHub tag / 本地路径安装需要卸载后重装。
+
+卸载：在插件页移除 bundle。按钮和 `/api/dsh-lid-awake/*` 路由会一起卸掉；上面说过，请先把状态回到 idle（或手动 `sudo pmset -a disablesleep 0`）。
 
 ## 配置 / 接口
 
@@ -76,6 +78,11 @@ target: /Users/hongyang/dev/dsh-lid-awake
 - `/api/dsh-lid-awake/set`，body `{armed:boolean}`：`true` = 开始一次（必要时弹首次管理员验证）；`false` = 取消本次。
 
 watcher 只在 `armed` / `closed` 时运行，回到 `idle` 或被卸载时清理停止；`set` 请求串行执行。
+
+## 发布
+
+推 `v*.*.*` tag 后，GitHub Actions 会跑测试、通过 npm trusted publishing（OIDC）发布，并创建带 tarball 的 GitHub Release。
+npm 首版（包还不存在时）必须人工 `npm publish` 一次，之后在 npm 包设置里挂 trusted publisher（workflow `release.yml`，允许 direct publish）。
 
 ## 开发 / 验证
 

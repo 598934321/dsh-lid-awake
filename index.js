@@ -1,5 +1,5 @@
 /**
- * Host half of @local/dsh-lid-awake.
+ * Host half of @hystudio/dsh-lid-awake.
  *
  * Two authenticated same-origin POST routes feed the composer button:
  *   /api/dsh-lid-awake/status -> one-shot snapshot (phase, reset info, ...)

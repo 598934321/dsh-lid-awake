@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: '@local/dsh-lid-awake',
+  id: '@hystudio/dsh-lid-awake',
   factory(require) {
     const React = require('react')
     const h = React.createElement

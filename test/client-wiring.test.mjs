@@ -6,7 +6,7 @@ test('client registers the composer dock toggle and both locale dictionaries', a
   let loaded
   globalThis.window = { __ModuleLoader__: { load(entry) { loaded = entry } } }
   await import('../client.js')
-  assert.equal(loaded.id, '@local/dsh-lid-awake')
+  assert.equal(loaded.id, '@hystudio/dsh-lid-awake')
 
   const fakeReact = {
     createElement: (...args) => args,
