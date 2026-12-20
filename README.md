@@ -60,7 +60,7 @@ pmset -g | grep SleepDisabled   # 应为 0
 DSH Desktop → **Plugins → Add plugin**，粘贴：
 
 ```text
-@hystudio/dsh-lid-awake@0.1.0
+@hystudio/dsh-lid-awake@0.1.1
 ```
 
 安装后启用。首次点按钮会弹一次 macOS 管理员验证（见上面的说明）。

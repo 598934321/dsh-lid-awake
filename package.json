@@ -1,6 +1,6 @@
 {
   "name": "@hystudio/dsh-lid-awake",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": false,
   "description": "Keeps DSH running after the MacBook lid closes, with a composer toggle.",
   "type": "module",
